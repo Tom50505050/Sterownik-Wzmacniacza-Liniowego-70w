@@ -54,3 +54,9 @@ esptool.py --chip esp32 --port COMx --baud 115200 write_flash 0x0 bin/hf_pa_cont
 ```
 
 Pinout i BOM: `firmware/docs/PINOUT.md`, `firmware/docs/bom.md`.
+
+---
+
+## Licencja
+
+[MIT](LICENSE) © 2026 SP9TNV
