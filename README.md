@@ -87,6 +87,41 @@ Tryb domyślny `FILTER_DRIVE 1` — jedna linia GPIO na przekaźnik.
 Opcjonalnie 74HC595 (`FILTER_DRIVE 0`): DATA=GPIO21, CLK=GPIO22, LATCH=GPIO14.
 Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
 
+## Piny ESP32 (komplet)
+
+| GPIO | Pad | Funkcja w projekcie | Uwagi |
+|---|---|---|---|
+| 0 | P33 | przycisk **BOOT** (krótko SSB↔AM, długo AUTO/MANUAL) | pin strapping |
+| 1 | P23 | UART0 TX (diagnostyka USB, 115200) | nie łączyć z G90 |
+| 2 | P34 | **TFT DC** (RS) | pin strapping |
+| 3 | P24 | UART0 RX (diagnostyka USB) | nie łączyć z G90 |
+| 4 | P32 | **TFT BL** (PWM jasności) | > 20 mA → NPN/MOSFET |
+| 5 | P29 | **TFT CS** | — |
+| 6–11 | P38/P37/P36, P16–P18 | pamięć flash modułu — **nie używać** | — |
+| 12 | P13 | silnik RS16 IN2 (tylko `BAND_SWITCH 0`) | pin strapping (MTDI) |
+| 13 | P15 | **filtr F3 = 15/10 m** (K4) | — |
+| 14 | P12 | **filtr F2 = 20/17 m** (K3) | + 74HC595 LATCH (opcja) |
+| 15 | P35 | **CAT_RX** → J8.2 (tip, COMM 3,5 mm) | TTL 3,3 V, 19200 8N1 |
+| 16 | P31 | **PTT_IN** (ACC pin 1 → R1 10 kΩ) | opcja licznika RF (`PIN_RF_TAP`) |
+| 17 | P30 | **CAT_TX** → J8.1 (ring, COMM 3,5 mm) | TTL 3,3 V |
+| 18 | P28 | **TFT SCLK** | — |
+| 19 | P27 | enkoder **KEY** (przycisk) | INPUT_PULLUP |
+| 21 | P25 | **filtr F0 = 80 m** (K1) | + 74HC595 DATA (opcja) |
+| 22 | P22 | **filtr F1 = 40 m** (K2) | + 74HC595 CLK (opcja) |
+| 23 | P21 | **TFT MOSI** (SDA) | — |
+| 25 | P9 | rotka 2P4T **P2** / RS16 A2 | INPUT_PULLUP, aktywna do masy |
+| 26 | P10 | rotka 2P4T **P3** / RS16 A3 | INPUT_PULLUP |
+| 27 | P11 | **KEY_OUT** (PTT TX) → 1 kΩ → Q1 BC547 → J6 miniPA | HIGH = TX |
+| 32 | P7 | rotka 2P4T **P0** / RS16 A0 | INPUT_PULLUP |
+| 33 | P8 | rotka 2P4T **P1** / RS16 A1 | INPUT_PULLUP |
+| 34 | P5 | enkoder **B** (S2) | tylko wejście; **10 kΩ do 3V3** |
+| 35 | P6 | enkoder **A** (S1) | tylko wejście; **10 kΩ do 3V3** |
+| 36 | P3 | wolny (opcja RF_VOX) | tylko wejście, ADC1_CH0 |
+| 39 | P4 | wolny | tylko wejście, ADC1_CH3 |
+| 3V3 | P1 | zasilanie 3,3 V | enkoder/TFT VCC z 3V3 |
+| 5V | P19 | 5 V z USB/VIN (też J7.1) | — |
+| GND | P14/P20/P26 | masa | wspólna z G90 i miniPA |
+
 ---
 
 ## Wgrywanie
