@@ -1,0 +1,6 @@
+(footprint "MountingHole_2.6mm" (version 20221018) (generator hf_pa_make) (layer "F.Cu")
+    (attr through_hole board_only exclude_from_pos_files exclude_from_bom)
+    (fp_text reference "H4" (at 0 -3.00) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (fp_text value "M2.5" (at 0 3.00) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (pad "" np_thru_hole circle (at 0.000 0.000) (size 2.60 2.60) (drill 2.60) (layers "*.Cu" "*.Mask"))
+  )

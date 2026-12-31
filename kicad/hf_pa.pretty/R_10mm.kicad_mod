@@ -1,0 +1,12 @@
+(footprint "R_10mm" (version 20221018) (generator hf_pa_make) (layer "F.Cu")
+    (attr through_hole)
+    (fp_text reference "R1" (at 0 -3.00) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (fp_text value "10k" (at 0 3.00) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (pad "1" thru_hole circle (at 0.000 -5.000) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask"))
+    (pad "2" thru_hole circle (at 0.000 5.000) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask"))
+    (model "${KICAD7_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.w3d"
+      (offset (xyz 0 0 0))
+      (scale (xyz 1 1 1))
+      (rotate (xyz 0 0 90))
+    )
+  )

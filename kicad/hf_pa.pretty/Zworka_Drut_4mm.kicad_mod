@@ -1,0 +1,8 @@
+(footprint "Zworka_Drut_4mm" (version 20221018) (generator hf_pa_make) (layer "F.Cu")
+    (attr through_hole exclude_from_pos_files exclude_from_bom)
+    (net_tie_pad_groups "1,2")
+    (fp_text reference "ZW2" (at 0 -3.00) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (fp_text value "ZWORKA_RTC" (at 0 3.00) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (pad "1" smd circle (at 0.000 -2.400) (size 2.20 2.20) (layers "B.Cu" "B.Mask"))
+    (pad "2" smd circle (at 0.000 2.400) (size 2.20 2.20) (layers "B.Cu" "B.Mask"))
+  )

@@ -1,0 +1,12 @@
+(footprint "C_5mm" (version 20221018) (generator hf_pa_make) (layer "F.Cu")
+    (attr through_hole)
+    (fp_text reference "C1" (at 0 -3.00) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (fp_text value "100nF" (at 0 3.00) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (pad "1" thru_hole circle (at 0.000 2.500) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask"))
+    (pad "2" thru_hole circle (at 0.000 -2.500) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask"))
+    (model "${KICAD7_3DMODEL_DIR}/Capacitor_THT.3dshapes/C_Disc_D5.0mm_W2.5mm_P5.00mm.w3d"
+      (offset (xyz 0 0 0))
+      (scale (xyz 1 1 1))
+      (rotate (xyz 0 0 90))
+    )
+  )

@@ -1,0 +1,6 @@
+(footprint "Pad_1x01_2.4mm" (version 20221018) (generator hf_pa_make) (layer "F.Cu")
+    (attr through_hole)
+    (fp_text reference "V1" (at 0 -3.00) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (fp_text value "PAD_PTT" (at 0 3.00) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))
+    (pad "1" thru_hole circle (at 0.000 0.000) (size 2.40 2.40) (drill 0.80) (layers "*.Cu" "*.Mask"))
+  )

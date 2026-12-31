@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "hf_pa")(type "KiCad")(uri "${KIPRJMOD}/hf_pa.pretty")(options "")(descr "HF PA controller"))
+)
