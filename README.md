@@ -57,6 +57,13 @@ Pinout i BOM: `firmware/docs/PINOUT.md`, `firmware/docs/bom.md`.
 
 ---
 
+## Autor
+
+- **Rozwój:** Tomasz SP9TNV
+- **Kontakt:** SP9TNV@gmail.com
+
+---
+
 ## Licencja
 
-[MIT](LICENSE) © 2026 SP9TNV
+[MIT](LICENSE) © 2026 Tomasz SP9TNV
