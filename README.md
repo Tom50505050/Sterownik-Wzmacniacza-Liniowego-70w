@@ -45,6 +45,48 @@ CAT (G90 COMM 3,5 mm) · opcjonalny RTC DS3231 (I2C)
 - napisy na B.Cu (lustrzane, czytelne z dołu): `SP9TNV`, `XIEGU G90`,
   `Sterownik Wzmacniacza Liniowego 70W`
 
+## Połączenia modułów (skrót)
+
+### Wyświetlacz TFT 3,5" ILI9488 (SPI)
+
+| Sygnał modułu | GPIO ESP32 | Pad | Uwaga |
+|---|---|---|---|
+| MOSI (SDA) | GPIO23 | P21 | `TFT_MOSI=23` (`platformio.ini`) |
+| SCLK (SCK) | GPIO18 | P28 | `TFT_SCLK=18` |
+| CS | GPIO5 | P29 | `PIN_TFT_CS 5` |
+| DC (RS) | GPIO2 | P34 | `PIN_TFT_DC 2` — pin strapping |
+| RST | — | — | `TFT_RST=-1`: RST modułu → **EN** (lub 3V3) |
+| BL (LED) | GPIO4 | P32 | PWM jasności (`PIN_TFT_BL 4`); > 20 mA → NPN/MOSFET |
+| MISO | — | — | nieużywane (`TFT_MISO=-1`) |
+| VCC | 3V3 | P1 | **nie 5 V** |
+| GND | GND | — | |
+
+### Enkoder EC11 (A / B / KEY)
+
+| Sygnał enkodera | GPIO ESP32 | Pad | Uwaga |
+|---|---|---|---|
+| S1 = A | GPIO35 | P6 | tylko wejście → **10 kΩ do 3V3** |
+| S2 = B | GPIO34 | P5 | tylko wejście → **10 kΩ do 3V3** |
+| KEY (SW) | GPIO19 | P27 | `INPUT_PULLUP`, aktywny LOW: klik = tryb, hold 2 s = menu |
+| GND | GND | — | wspólny |
+| VCC (moduł 5-pin) | 3V3 | P1 | **nie 5 V** (GPIO nie są 5 V-tolerant) |
+
+Przycisk **BOOT**: GPIO0 (pad P33) — krótko: SSB ↔ AM, długo: AUTO/MANUAL.
+
+### Przełącznik filtrów XF-LPF-HF (złącze 5-pin, numeracja od dołu)
+
+| Pin złącza | Pasmo | Przekaźnik | GPIO | Pad |
+|---|---|---|---|---|
+| 1 | 80 m | K1 | GPIO21 | P25 |
+| 2 | 40 m | K2 | GPIO22 | P22 |
+| 3 | 20/17 m | K3 | GPIO14 | P12 |
+| 4 | 15/10 m | K4 | GPIO13 | P15 |
+| 5 | GND | — | GND | — |
+
+Tryb domyślny `FILTER_DRIVE 1` — jedna linia GPIO na przekaźnik.
+Opcjonalnie 74HC595 (`FILTER_DRIVE 0`): DATA=GPIO21, CLK=GPIO22, LATCH=GPIO14.
+Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
+
 ---
 
 ## Wgrywanie
