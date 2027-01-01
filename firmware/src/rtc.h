@@ -5,6 +5,8 @@
 bool rtc_begin(void);        /* Wire.begin + test obecnosci DS3231 (0x68) */
 bool rtc_valid(void);        /* false = OSF ustawiony (oscylator stanal, czas zly) */
 
+bool rtc_temp(float *degC);  /* temperatura wnetrza z DS3231 (rej. 0x11/0x12) */
+
 bool rtc_get(uint8_t *h, uint8_t *m, uint8_t *s,
              uint8_t *day, uint8_t *month, uint16_t *year);
 bool rtc_set(uint8_t h, uint8_t m, uint8_t s,

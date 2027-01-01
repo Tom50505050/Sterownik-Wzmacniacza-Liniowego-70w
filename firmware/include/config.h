@@ -4,6 +4,9 @@
 /* --------------------- Ekran powitalny (splash) ----------------------- */
 #define FW_VERSION   "1.0"      /* wersja firmware na ekranie powitalnym   */
 #define FW_CALLSIGN  "SP9TNV"   /* znak krotkofalowca                      */
+#define FW_AUTHOR    "Tomasz SP9TNV"  /* autor - okno informacyjne (obrot)   */
+#define HW_REVISION  "1.0"      /* rewizja plytki hf_pa_controller         */
+#define INFO_WINDOW_MS 8000UL   /* okno info: auto-zamkniecie [ms]         */
 #define SPLASH_MS    2500       /* czas wyswietlania splash [ms], 0=wylacz */
 
 /* Diagnostyka po USB-UART (pin 1 TX0 / 3 RX0). GPIO1/3 sa teraz wolne. */
@@ -44,10 +47,29 @@
 
 /* --- WiFi + NTP: zegar z internetu (czas lokalny wg NTP_TZ) --- */
 #define WIFI_ENABLE       1
-#define WIFI_RETRY_MS  30000UL
+#define WIFI_TRY_MS    15000UL  /* czas proby jednej sieci (potem przelaczenie 1 <-> 2) */
 #define NTP_TZ        "CET-1CEST,M3.5.0,M10.5.0/3"  /* Polska: CET/CEST + DST */
 #define NTP_SERVER1   "pool.ntp.org"
 #define NTP_SERVER2   "time.google.com"
+
+/* --- tryb AP (konfiguracja przez WWW, jak w esp32-ham-clock) ---
+ * Gdy brak zapisanej sieci albo nie udalo sie polaczyc -> ESP32 widoczne jako AP
+ * "Wzmacniacz Liniowy KF 70W" (haslo AP_PASS). Po polaczeniu z siecia domowa
+ * (WWW lub menu) AP jest wylaczany - nazwa znika z listy sieci. */
+#define AP_SSID          "Wzmacniacz Liniowy KF 70W"
+#define AP_PASS          "1234567890"
+#define AP_FALLBACK_MS   40000UL  /* po tylu ms nieudanego STA wlaczamy stabilny AP (portal) */
+#define AP_RETRY_MS      60000UL  /* w portalu (bez klienta) po tylu ms ponawiamy probe STA */
+
+/* --- test z WWW: symulacja automatycznego przelaczania pasm ---
+ * Przelacza przekazniki LPF co BAND_TEST_STEP_MS przez wszystkie pasma.
+ * WOLNO go robic tylko z antena albo sztucznym obciazeniem (dummy load). */
+#define BAND_TEST_STEP_MS 1500UL
+/* test z WWW: klikanie pojedynczych przekaznikow LPF (F0..F3 po kolei) */
+#define FILT_TEST_ON_MS   600UL
+#define FILT_TEST_OFF_MS  300UL
+/* reczne wymuszenie filtra z WWW (HOLD) samo wraca do sterowania z pasma */
+#define FILT_HOLD_MAX_MS  300000UL
 #define CLOCK_SAVE_MS     600000UL  /* zrzut czasu do NVS co 10 min */
 
 
@@ -193,7 +215,11 @@
 #define FILTER_BCD_A1    22
 #define FILTER_BCD_A2    14
 
-#define FILTER_ACTIVE_LOW 0   /* 1 = przekaznik/filtr wlaczany stanem LOW    */
+/* 0 = wybrany filtr = HIGH na GPIO (tak jest z driverem NPN BC547: GPIO HIGH
+ *     -> baza 0,65 V -> tranzystor sciaga pin J4 XF-LPF-HF do GND -> cewka 12 V).
+ * 1 = aktywny LOW (gdy GPIO laczone WPROST do plytki filtra, bez tranzystora).
+ * Mozna przelaczyc w locie: /cmd?action=filtinv&v=0|1 albo przycisk w WWW. */
+#define FILTER_ACTIVE_LOW 0
 
 /* -------------------- Kluczowanie T/R (wzmacniacz miniPA) -------------
  * Schemat HF-miniPA REV:1280401 (2x IRF530N push-pull): wejscie PTT kluczy

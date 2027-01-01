@@ -42,11 +42,25 @@ static uint32_t s_freqPrev = 0xFFFFFFFFu;
 static int      s_bandPrev = -9;
 static int      s_filtPrev = -9, s_rsPrev = -9;
 static bool     s_hdrAuto = false, s_hdrCat = false;
+static bool     s_hdrTx = false;
 static bool     s_autoPrev = false, s_busyPrev = false;
 static bool     s_modeSelPrev = false;
 static uint32_t s_clockSec  = 0xFFFFFFFFu;   /* sekundy od polnocy */
 static bool     s_clock12h  = false;         /* false = 24H, true = 12H AM/PM */
 static uint32_t s_clockMin  = 0xFFFFFFFFu;   /* ostatnio narysowany stan */
+
+/* ==========  wskazowka: wysterowanie z G90 = 1..5 W (czerwona)  ========== */
+/* Maly czerwony napis w rogu/krawedzi kazdego ekranu - dyskretny, ale widoczny.
+ * Zmiana tresci w jednym miejscu: DRIVE_HINT_TXT.                           */
+#define DRIVE_HINT_TXT "WYST. 1-5 W"
+
+static void drawDriveHint(int xRight, int y) {
+    fontBase();
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(C_RED);              /* tlo przezroczyste (gradient na splash) */
+    tft.drawString(DRIVE_HINT_TXT, xRight, y);
+    tft.setTextDatum(MC_DATUM);
+}
 
 /* ============================  zegar  ==================================== */
 void ui_setClock(uint32_t secOfDay, bool twelveHour) {
@@ -162,7 +176,7 @@ static void drawHeader(const UiState &st) {
     tft.drawRoundRect(10, 12, bw, 38, 10, C_ACCD);
     tft.setFreeFont(grp ? &FreeSansBold12pt7b : &FreeSansBold18pt7b);
     tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(C_TXT, C_PANEL2);
+    tft.setTextColor(st.tx ? C_RED : C_TXT, C_PANEL2);
     tft.drawString(bl, 10 + bw / 2, 32);
     tft.setFreeFont(NULL);
     tft.setTextFont(2);
@@ -203,7 +217,7 @@ static void drawNoMeters(const UiState &st) {
 
     int bi = (st.bandIdx >= 0 && st.bandIdx < NUM_BANDS) ? st.bandIdx : -1;
     tft.setFreeFont(&FreeSansBold18pt7b);
-    tft.setTextColor(C_TXT, C_PANEL);
+    tft.setTextColor(st.tx ? C_RED : C_TXT, C_PANEL);
     tft.drawString((bi >= 0) ? bandGroupLabel(bi) : "--", 32, 108);
     fontBase();
 
@@ -247,7 +261,11 @@ static void drawNoMeters(const UiState &st) {
      * MANUAL -> "MAN" (jak chip w naglowku) */
     const char *src = st.autoMode ? (st.catLink ? "CAT G90" : "brak CAT")
                                   : "MAN";
-    snprintf(b, sizeof(b), "%s  |  %s", st.radioMode, src);
+    const char *ip = net_ip();
+    if (ip[0])
+        snprintf(b, sizeof(b), "%s  |  %s  |  %s", st.radioMode, src, ip);
+    else
+        snprintf(b, sizeof(b), "%s  |  %s", st.radioMode, src);
     tft.setTextColor(C_MUTED, C_PANEL);
     capStr(b, 32, 258, 1);
 
@@ -283,6 +301,7 @@ static void drawNoMeters(const UiState &st) {
         }
         tft.drawString(b, 332, y0 + 42);
     }
+    drawDriveHint(296, 86);
     tft.setTextFont(2);
 }
 
@@ -290,6 +309,7 @@ static int      s_nmBand = -9;
 static uint32_t s_nmFreq = 0xFFFFFFFFu;
 static bool     s_nmTx = false, s_nmAuto = false, s_nmCat = false;
 static int      s_nmFilt = -9;
+static char     s_nmIp[16] = "";
 
 /* ===========================  ekran powitalny  ========================== */
 void ui_splash() {
@@ -385,6 +405,7 @@ void ui_splash() {
     snprintf(b, sizeof(b), "hf_pa_controller  v%s", FW_VERSION);
     tft.drawString(b, 34, 298);
     drawClock(false);
+    drawDriveHint(470, 9);
 }
 
 /* ============================  dolna linia  ============================== */
@@ -403,14 +424,15 @@ static void drawFooter(const UiState &st) {
 
     char b[12];
     /* chipy filtrow F0..F4 */
+    uint16_t fcol = st.filtHold ? C_AMBER : C_ACC;   /* HOLD = bursztyn */
     for (int i = 0; i < FILTER_COUNT; ++i) {
         int x = 10 + i * 25;
         bool on = (i == st.filterIdx);
-        tft.fillRoundRect(x, 292, 22, 22, 6, on ? C_ACC : C_PANEL2);
+        tft.fillRoundRect(x, 292, 22, 22, 6, on ? fcol : C_PANEL2);
         if (!on) tft.drawRoundRect(x, 292, 22, 22, 6, C_EDGE);
         tft.setTextFont(2);
         tft.setTextDatum(MC_DATUM);
-        tft.setTextColor(on ? C_DARKTX : C_MUTED, on ? C_ACC : C_PANEL2);
+        tft.setTextColor(on ? C_DARKTX : C_MUTED, on ? fcol : C_PANEL2);
         snprintf(b, sizeof(b), "F%d", i);
         tft.drawString(b, x + 11, 303);
     }
@@ -523,93 +545,190 @@ void ui_setContrast(uint8_t pct) {
 
 /* nakladka: 1 jasnosc, 2 kontrast, 3 godzina, 4 minuta, 5 dzien,
  * 6 miesiac, 7 rok, 8 format, 9 wifi */
+/* wskaznik temperatury: luk 270 st. (45..315 st. wg TFT_eSPI: 0 = godz. 6) */
+static uint16_t tempColor(float t, bool ok) {
+    if (!ok) return C_MUTED;
+    return (t >= 60.0f) ? C_RED : (t >= 45.0f ? C_AMBER : C_GREEN);
+}
+
+static void drawTempGauge(int cx, int cy, int r, int ir, float tempC, bool ok) {
+    uint16_t col = tempColor(tempC, ok);
+    tft.drawSmoothArc(cx, cy, r, ir, 45, 315, C_TRACK, C_PANEL);
+    if (ok) {
+        float fr = tempC / 80.0f;                   /* skala 0..80 C */
+        if (fr < 0.0f) fr = 0.0f;
+        if (fr > 1.0f) fr = 1.0f;
+        uint32_t e = (uint32_t)(45.0f + 270.0f * fr + 0.5f);
+        if (e > 315) e = 315;
+        if (e > 46) tft.drawSmoothArc(cx, cy, r, ir, 45, e, col, C_PANEL, true);
+    }
+    char b[16];
+    if (ok) snprintf(b, sizeof(b), "%.1f", (double)tempC);
+    else    snprintf(b, sizeof(b), "--");
+    for (char *q = b; *q; ++q) if (*q == '.') *q = ',';
+    tft.setFreeFont(&FreeSansBold18pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(col, C_PANEL);
+    tft.drawString(b, cx, cy - 10);
+    tft.setFreeFont(NULL);
+    fontBase();
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(C_MUTED, C_PANEL);
+    tft.drawString("\xC2\xB0" "C", cx, cy + 14);
+}
+
 void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
                  uint8_t hh, uint8_t mm, uint8_t dd, uint8_t mo, uint16_t yy,
-                 bool twelveHour, const char* wifi) {
-    tft.fillRoundRect(48, 46, 384, 254, 14, C_PANEL);
-    tft.drawRoundRect(48, 46, 384, 254, 14, C_ACC);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextFont(2);
-    tft.setTextColor(C_ACC, C_PANEL);
-    tft.drawString("USTAWIENIA EKRANU I ZEGARA", 240, 64);
+                 bool twelveHour, const char* wifi,
+                 float tempC, bool tempOk) {
+    char vb[9][26];
 
-    static const char* LBL[9] = { "JASNOSC", "KONTRAST", "GODZINA", "MINUTA",
-                                  "DZIEN", "MIESIAC", "ROK", "FORMAT", "WIFI" };
-    char vb[9][24];
-    snprintf(vb[0], 24, "%u%%", (unsigned)bright);
-    snprintf(vb[1], 24, "%u%%", (unsigned)contrast);
-    snprintf(vb[2], 24, "%02u", (unsigned)hh);
-    snprintf(vb[3], 24, "%02u", (unsigned)mm);
-    snprintf(vb[4], 24, "%02u", (unsigned)dd);
-    snprintf(vb[5], 24, "%02u", (unsigned)mo);
-    snprintf(vb[6], 24, "%04u", (unsigned)yy);
-    snprintf(vb[7], 24, "%s", twelveHour ? "12H" : "24H");
-    snprintf(vb[8], 24, "%s", wifi ? wifi : "--");
+    /* tlo: gradient granatu (jak okno INFORMACJE) */
+    for (int y = 0; y < 320; ++y) {
+        uint8_t r = (uint8_t)(4 + (4 * y) / 319);
+        uint8_t g = (uint8_t)(11 + (13 * y) / 319);
+        uint8_t b = (uint8_t)(21 + (21 * y) / 319);
+        tft.drawFastHLine(0, y, 480, rgb(r, g, b));
+    }
+
+    /* ---- pasek gorny ---- */
+    tft.fillRoundRect(14, 12, 5, 22, 2, C_ACC);
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_TXT);
+    tft.drawString("USTAWIENIA", 28, 23);
+    int hw = tft.textWidth("USTAWIENIA");
+    tft.setFreeFont(NULL);
+    fontBase();
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_MUTED);
+    tft.drawString("EKRAN · ZEGAR", 28 + hw + 12, 25);
+    uint16_t pillbg = rgb(42, 8, 16);
+    tft.fillRoundRect(352, 11, 116, 24, 12, pillbg);
+    tft.drawRoundRect(352, 11, 116, 24, 12, C_RED);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(C_RED, pillbg);
+    tft.drawString(DRIVE_HINT_TXT, 410, 23);
+    tft.drawFastHLine(12, 42, 456, C_EDGE);
+
+    /* ---- lewa karta: lista ustawien ---- */
+    tft.fillRoundRect(12, 48, 318, 244, 14, C_PANEL);
+    tft.drawRoundRect(12, 48, 318, 244, 14, C_EDGE);
+
+    static const char* const LBL[9] = { "JASNOSC", "KONTRAST", "GODZINA", "MINUTA",
+                                        "DZIEN", "MIESIAC", "ROK", "FORMAT", "WIFI" };
+    snprintf(vb[0], 26, "%u%%", (unsigned)bright);
+    snprintf(vb[1], 26, "%u%%", (unsigned)contrast);
+    snprintf(vb[2], 26, "%02u", (unsigned)hh);
+    snprintf(vb[3], 26, "%02u", (unsigned)mm);
+    snprintf(vb[4], 26, "%02u", (unsigned)dd);
+    snprintf(vb[5], 26, "%02u", (unsigned)mo);
+    snprintf(vb[6], 26, "%04u", (unsigned)yy);
+    snprintf(vb[7], 26, "%s", twelveHour ? "12H" : "24H");
+    snprintf(vb[8], 26, "%s", wifi ? wifi : "--");
     const uint8_t pct[9] = { bright, contrast, 0,0,0,0,0,0,0 };
 
     for (int i = 0; i < 9; ++i) {
         bool act = (page == (uint8_t)(i + 1));
         bool bar = (i < 2);
-        int y = 86 + i * 24;
+        int y  = bar ? (66 + i * 34) : (136 + (i - 2) * 22);
+        int by = y + 12;                     /* pasek pod etykieta */
+        if (act) {
+            tft.fillRoundRect(18, y - 14, 306, bar ? 38 : 22, 7, C_PANEL2);
+            tft.drawRoundRect(18, y - 14, 306, bar ? 38 : 22, 7, C_AMBER);
+        }
+        tft.setTextFont(2);
         tft.setTextDatum(ML_DATUM);
         tft.setTextColor(act ? C_TXT : C_MUTED, C_PANEL);
-        capStr(LBL[i], 70, y, 1);
+        tft.drawString(LBL[i], 30, y);
         tft.setTextDatum(MR_DATUM);
-        capStr(vb[i], 410, y, -1);
+        tft.drawString(vb[i], 316, y);
         if (bar) {
-            tft.fillRoundRect(70, y + 10, 340, 10, 5, C_TRACK);
-            int w = (int)pct[i] * 340 / 100;
-            if (w >= 4) tft.fillRoundRect(70, y + 10, w, 10, 5, act ? C_ACC : C_ACCD);
-            if (act) tft.drawRoundRect(62, y - 10, 356, 30, 7, C_AMBER);
-        } else if (act) {
-            tft.drawRoundRect(62, y - 11, 356, 24, 7, C_AMBER);
+            tft.fillRoundRect(30, by, 288, 8, 4, C_TRACK);
+            int w = (int)pct[i] * 288 / 100;
+            if (w >= 5) tft.fillRoundRect(30, by, w, 8, 4, act ? C_ACC : C_ACCD);
         }
     }
-    fontBase();
+
+    /* ---- prawa karta: wskaznik temperatury (luk) ---- */
+    tft.fillRoundRect(338, 48, 130, 178, 14, C_PANEL);
+    tft.drawRoundRect(338, 48, 130, 178, 14, C_EDGE);
+    tft.setTextFont(2);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_MUTED, C_PANEL);
-    tft.drawString("obrot=zmien | klik=dalej | hold=wyjscie", 240, 292);
+    tft.drawString("TEMP. WNETRZA", 403, 62);
+    drawTempGauge(403, 128, 50, 38, tempC, tempOk);
+
+    /* chip stanu pod lukiem */
+    uint16_t tcol = tempColor(tempC, tempOk);
+    const char *tst = !tempOk ? "BRAK CZUJNIKA"
+                    : (tempC >= 60.0f ? "GORACO" : (tempC >= 45.0f ? "CIEPLO" : "OK"));
+    tft.setTextFont(2);
+    int sw = tft.textWidth(tst) + 24;
+    uint16_t cb = (tcol == C_MUTED) ? C_PANEL2 : tcol;
+    tft.fillRoundRect(403 - sw / 2, 190, sw, 22, 11, cb);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor((tcol == C_MUTED) ? C_MUTED : C_DARKTX, cb);
+    tft.drawString(tst, 403, 201);
+
+    /* stopka */
+    tft.setTextFont(2);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(C_MUTED);
+    tft.drawString("obrot=zmien | klik=dalszy | hold=wyjscie", 240, 306);
+    fontBase();
 }
 
-/* ======================  menu WiFi (SSID / HASLO)  ====================== */
+/* ======================  menu WiFi (2 sieci + skan)  ==================== */
+static void maskPass(char* out, size_t outSz, const char* pass) {
+    size_t pl = pass ? strlen(pass) : 0;
+    if (pl > 30) pl = 30;
+    if (!pl) { snprintf(out, outSz, "<brak>"); return; }
+    for (size_t i = 0; i < pl && i + 1 < outSz; ++i) out[i] = '*';
+    out[pl] = 0;
+}
+
 void ui_wifi_menu(uint8_t sel, const char* ssid, const char* pass,
-                  const char* status, const char* ip, bool scanning) {
-    tft.fillRoundRect(36, 44, 408, 240, 14, C_PANEL);
-    tft.drawRoundRect(36, 44, 408, 240, 14, C_ACC);
+                  const char* ssid2, const char* pass2,
+                  const char* status, const char* ip,
+                  uint8_t apClients, uint32_t www, bool scanning) {
+    tft.fillRoundRect(36, 40, 408, 250, 14, C_PANEL);
+    tft.drawRoundRect(36, 40, 408, 250, 14, C_ACC);
     tft.setTextDatum(MC_DATUM);
     tft.setTextFont(2);
     tft.setTextColor(C_ACC, C_PANEL);
-    tft.drawString("WIFI / NTP", 240, 66);
+    tft.drawString("WIFI / NTP", 240, 60);
+    drawDriveHint(436, 60);
 
-    const int Y[4] = { 100, 136, 172, 208 };
-    const char* L[4] = { "SSID", "HASLO", "SKANUJ", "POLACZ" };
-    char vis[34], pwm[34];
-    snprintf(vis, sizeof(vis), "%.28s", (ssid && ssid[0]) ? ssid : "<brak>");
-    size_t pl = pass ? strlen(pass) : 0;
-    if (pl > 30) pl = 30;
-    for (size_t i = 0; i < pl; ++i) pwm[i] = '*';
-    pwm[pl] = 0;
-    if (!pl) snprintf(pwm, sizeof(pwm), "<brak>");
-    for (int i = 0; i < 4; ++i) {
+    const int  Y[6] = { 88, 112, 136, 160, 184, 208 };
+    const char* L[6] = { "SSID 1", "HASLO 1", "SSID 2", "HASLO 2", "SKANUJ", "POLACZ" };
+    char vis1[34], vis2[34], pwm1[34], pwm2[34];
+    snprintf(vis1, sizeof(vis1), "%.26s", (ssid  && ssid[0])  ? ssid  : "<brak>");
+    snprintf(vis2, sizeof(vis2), "%.26s", (ssid2 && ssid2[0]) ? ssid2 : "<brak>");
+    maskPass(pwm1, sizeof(pwm1), pass);
+    maskPass(pwm2, sizeof(pwm2), pass2);
+    for (int i = 0; i < 6; ++i) {
         bool act = (sel == (uint8_t)i);
-        const char* v = (i == 0) ? vis : (i == 1) ? pwm
-                      : (i == 2) ? (scanning ? "skanuje..." : "szukaj sieci")
+        const char* v = (i == 0) ? vis1 : (i == 1) ? pwm1
+                      : (i == 2) ? vis2 : (i == 3) ? pwm2
+                      : (i == 4) ? (scanning ? "skanuje..." : "szukaj sieci")
                       : (status ? status : "--");
         tft.setTextDatum(ML_DATUM);
         tft.setTextColor(act ? C_TXT : C_MUTED, C_PANEL);
         capStr(L[i], 56, Y[i], 1);
         tft.setTextDatum(MR_DATUM);
         capStr(v, 424, Y[i], -1);
-        if (act) tft.drawRoundRect(48, Y[i] - 11, 384, 24, 7, C_AMBER);
+        if (act) tft.drawRoundRect(48, Y[i] - 10, 384, 21, 6, C_AMBER);
     }
-    char b[48];
-    snprintf(b, sizeof(b), "IP: %s", (ip && ip[0]) ? ip : "--");
+    char b[56];
+    snprintf(b, sizeof(b), "IP: %s  kl:%u  www:%lu", (ip && ip[0]) ? ip : "--",
+             (unsigned)apClients, (unsigned long)www);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(C_MUTED, C_PANEL);
-    capStr(b, 56, 240, 1);
+    capStr(b, 56, 234, 1);
     fontBase();
     tft.setTextDatum(MC_DATUM);
-    tft.drawString("obrot=wybor | klik=ok | hold=wyjscie", 240, 264);
+    tft.drawString("obrot=wybor | klik=ok | hold=wyjscie", 240, 266);
 }
 
 /* ===================  lista znalezionych sieci WiFi  ==================== */
@@ -620,6 +739,7 @@ void ui_wifi_scan(uint8_t sel, uint8_t top, int count, bool scanning) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_ACC, C_PANEL);
     capStr("WYBIERZ SIEĆ WIFI", 240, 62, 1);
+    drawDriveHint(448, 62);
 
     if (scanning) {
         tft.setTextColor(C_MUTED, C_PANEL);
@@ -665,6 +785,7 @@ void ui_text_edit(const char* title, const char* text, uint8_t pos,
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_ACC, C_PANEL);
     capStr(title, 240, 102, 1);
+    drawDriveHint(452, 102);
     tft.setFreeFont(NULL);
 
     size_t len = strlen(text);
@@ -704,6 +825,122 @@ void ui_text_edit(const char* title, const char* text, uint8_t pos,
     tft.drawString("obrot=znak | klik=dodaj | DEL/BTN=usun | hold=OK", 240, 212);
 }
 
+/* ================  okno informacyjne (obrot enkodera)  ================== */
+/* Nowoczesna karta: gradient, karta temperatury z paskiem, 4 kafle, chipy.   */
+void ui_info(float tempC, bool tempOk, uint32_t upSec) {
+    char b[32];
+
+    /* tlo: delikatny gradient granatu */
+    for (int y = 0; y < 320; ++y) {
+        uint8_t r = (uint8_t)(4 + (4 * y) / 319);
+        uint8_t g = (uint8_t)(11 + (13 * y) / 319);
+        uint8_t bl = (uint8_t)(21 + (21 * y) / 319);
+        tft.drawFastHLine(0, y, 480, rgb(r, g, bl));
+    }
+
+    /* ---- pasek gorny: akcent + tytul + czerwona pigulka wysterowania ---- */
+    tft.fillRoundRect(14, 12, 5, 22, 2, C_ACC);
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_TXT);
+    tft.drawString("INFORMACJE", 28, 23);
+    tft.setFreeFont(NULL);
+    fontBase();
+    uint16_t pillbg = rgb(42, 8, 16);
+    tft.fillRoundRect(352, 11, 116, 24, 12, pillbg);
+    tft.drawRoundRect(352, 11, 116, 24, 12, C_RED);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(C_RED, pillbg);
+    tft.drawString(DRIVE_HINT_TXT, 410, 23);
+    tft.drawFastHLine(12, 42, 456, C_EDGE);
+
+    /* ---- karta temperatury (hero) ---- */
+    uint16_t tcol = !tempOk ? C_MUTED
+                  : (tempC >= 60.0f ? C_RED : (tempC >= 45.0f ? C_AMBER : C_GREEN));
+    const char *tst = !tempOk ? "BRAK CZUJNIKA"
+                    : (tempC >= 60.0f ? "GORĄCO" : (tempC >= 45.0f ? "CIEPŁO" : "OK"));
+    tft.fillRoundRect(12, 48, 456, 94, 14, C_PANEL);
+    tft.drawRoundRect(12, 48, 456, 94, 14, C_EDGE);
+    tft.fillRoundRect(26, 55, 4, 16, 2, tcol);          /* pionowy akcent */
+    tft.setTextFont(2);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_MUTED, C_PANEL);
+    tft.drawString("TEMP. WNĘTRZA", 38, 63);
+    if (tempOk) snprintf(b, sizeof(b), "%.1f", (double)tempC);
+    else        snprintf(b, sizeof(b), "--");
+    for (char *q = b; *q; ++q) if (*q == '.') *q = ',';
+    tft.setFreeFont(&FreeSansBold24pt7b);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(tcol, C_PANEL);
+    tft.drawString(b, 26, 96);
+    int tw = tft.textWidth(b);
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.drawString("°C", 26 + tw + 8, 108);
+    tft.setFreeFont(NULL);
+    fontBase();
+
+    /* chip stanu (OK / CIEPŁO / GORĄCO) */
+    int sw = tft.textWidth(tst) + 24;
+    tft.fillRoundRect(452 - sw, 52, sw, 22, 11, (tcol == C_MUTED) ? C_PANEL2 : tcol);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor((tcol == C_MUTED) ? C_MUTED : C_DARKTX,
+                     (tcol == C_MUTED) ? C_PANEL2 : tcol);
+    tft.drawString(tst, 452 - sw / 2, 63);
+
+    /* pasek 0..80 °C */
+    tft.fillRoundRect(26, 124, 428, 10, 5, C_TRACK);
+    if (tempOk) {
+        float fr = tempC / 80.0f;
+        if (fr < 0.0f) fr = 0.0f;
+        if (fr > 1.0f) fr = 1.0f;
+        int w = (int)(428.0f * fr);
+        if (w >= 6) tft.fillRoundRect(26, 124, w, 10, 5, tcol);
+    }
+
+    /* ---- 4 kafle: wzmacniacz / wersja / autor / system ---- */
+    static const char* const CL[4] = { "WZMACNIACZ", "WERSJA", "AUTOR", "SYSTEM" };
+    char cv[4][30];
+    snprintf(cv[0], sizeof(cv[0]), "70 W SSB/CW");
+    snprintf(cv[1], sizeof(cv[1]), "fw %s / hw %s", FW_VERSION, HW_REVISION);
+    snprintf(cv[2], sizeof(cv[2]), "%s", FW_AUTHOR);
+    snprintf(cv[3], sizeof(cv[3]), "%s  %02lu:%02lu",
+             net_ip()[0] ? net_ip() : "brak IP",
+             (unsigned long)(upSec / 3600UL), (unsigned long)((upSec / 60UL) % 60UL));
+    for (int i = 0; i < 4; ++i) {
+        int x0 = (i & 1) ? 244 : 12;
+        int y0 = 150 + (i >> 1) * 60;
+        tft.fillRoundRect(x0, y0, 224, 54, 12, C_PANEL);
+        tft.drawRoundRect(x0, y0, 224, 54, 12, C_EDGE);
+        tft.setTextFont(2);
+        tft.setTextDatum(ML_DATUM);
+        tft.setTextColor(C_MUTED, C_PANEL);
+        tft.drawString(CL[i], x0 + 15, y0 + 16);
+        tft.setFreeFont(&FreeSansBold12pt7b);
+        tft.setTextColor((i == 2) ? C_ACC : C_TXT, C_PANEL);
+        tft.drawString(cv[i], x0 + 15, y0 + 37);
+        tft.setFreeFont(NULL);
+        fontBase();
+    }
+
+    /* ---- dolny pasek: chipy (zakres / sterowanie / filtr) + podpowiedz ---- */
+    static const char* const CH[3] = { "3,5-30 MHz", "G90 - CAT", "XF-LPF-HF" };
+    tft.setTextFont(2);
+    tft.setTextDatum(ML_DATUM);
+    int cx = 12;
+    for (int i = 0; i < 3; ++i) {
+        int w = tft.textWidth(CH[i]) + 24;
+        tft.fillRoundRect(cx, 274, w, 24, 12, C_PANEL2);
+        tft.drawRoundRect(cx, 274, w, 24, 12, C_ACCD);
+        tft.setTextColor(C_ACC, C_PANEL2);
+        tft.drawString(CH[i], cx + 12, 286);
+        cx += w + 8;
+    }
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(C_MUTED);
+    tft.drawString("klik = zamknij", 468, 286);
+    fontBase();
+}
+
 /* =======================  pelne odrysowanie  ============================= */
 void ui_full(const UiState &st) {
     tft.fillScreen(C_BG);
@@ -712,6 +949,7 @@ void ui_full(const UiState &st) {
     drawNoMeters(st);
     s_nmBand = st.bandIdx; s_nmFreq = st.freq; s_nmTx = st.tx;
     s_nmAuto = st.autoMode; s_nmFilt = st.filterIdx; s_nmCat = st.catLink;
+    strlcpy(s_nmIp, net_ip(), sizeof(s_nmIp));
 
     drawFooter(st);
     s_filtPrev = st.filterIdx;
@@ -726,14 +964,17 @@ void ui_full(const UiState &st) {
     s_bandPrev = st.bandIdx;
     s_hdrAuto  = st.autoMode;
     s_hdrCat   = st.catLink;
+    s_hdrTx    = st.tx;
 }
 
 /* =======================  szybka aktualizacja  =========================== */
 void ui_fast(const UiState &st) {    /* chip zrodla CAT/MAN: zalezy od AUTO/MANUAL i linku CAT */
-    if (st.autoMode != s_hdrAuto || st.catLink != s_hdrCat) {
+    if (st.autoMode != s_hdrAuto || st.catLink != s_hdrCat || st.tx != s_hdrTx) {
         s_hdrAuto = st.autoMode;
         s_hdrCat  = st.catLink;
+        s_hdrTx   = st.tx;
         drawHeader(st);
+        drawFreq(st);            /* drawHeader czysci pole czestotliwosci */
     }
 
     /* TX/RX */
@@ -748,12 +989,14 @@ void ui_fast(const UiState &st) {    /* chip zrodla CAT/MAN: zalezy od AUTO/MANU
         s_bandPrev = st.bandIdx;
     }
 
-    /* panel odswiezamy po zmianie pasma / trybu / filtra / TX */
+    /* panel odswiezamy po zmianie pasma / trybu / filtra / TX / IP */
     if (st.bandIdx != s_nmBand || st.freq != s_nmFreq || st.tx != s_nmTx ||
-        st.autoMode != s_nmAuto || st.filterIdx != s_nmFilt || st.catLink != s_nmCat) {
+        st.autoMode != s_nmAuto || st.filterIdx != s_nmFilt || st.catLink != s_nmCat ||
+        strcmp(s_nmIp, net_ip()) != 0) {
         drawNoMeters(st);
         s_nmBand = st.bandIdx; s_nmFreq = st.freq; s_nmTx = st.tx;
         s_nmAuto = st.autoMode; s_nmFilt = st.filterIdx; s_nmCat = st.catLink;
+        strlcpy(s_nmIp, net_ip(), sizeof(s_nmIp));
     }
 
     /* dolna linia */

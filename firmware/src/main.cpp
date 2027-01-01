@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "config.h"
 #include "bands.h"
+#include "bandtest.h"
 #include "freq_counter.h"
 #include "rotary.h"
 #include "encoder.h"
@@ -12,6 +13,7 @@
 #include <strings.h>
 #include "net.h"
 #include "rtc.h"
+#include "webdiag.h"
 
 /* =======================  stan globalny  ============================== */
 static UiState   st;
@@ -60,7 +62,7 @@ static void clockSet(uint32_t secOfDay) {
 
 /* ---- menu WiFi + edytor tekstu (enkoder) ---- */
 static bool      s_wifiMenu   = false;
-static uint8_t   s_wifiSel    = 0;      /* 0 = SSID, 1 = HASLO, 2 = POLACZ */
+static uint8_t   s_wifiSel    = 0;      /* 0..3 = SSID1/HASLO1/SSID2/HASLO2, 4 = SKANUJ, 5 = POLACZ */
 static bool      s_editActive = false;
 static bool      s_scanMenu   = false;
 static uint8_t   s_scanSel    = 0;
@@ -76,7 +78,8 @@ static const char EDIT_CHARS[] =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
 
 static void wifiShow() {
-    ui_wifi_menu(s_wifiSel, net_ssid(), net_pass(), net_status(), net_ip(),
+    ui_wifi_menu(s_wifiSel, net_ssid(), net_pass(), net_ssid2(), net_pass2(),
+                 net_status(), net_ip(), net_apClients(), wd_hits(),
                  s_scanCount == -1);
 }
 
@@ -100,14 +103,21 @@ static void scanBegin() {
 static void editShow() {
     uint8_t n = (uint8_t)(strlen(EDIT_CHARS) + 1);
     char cand = (s_editIdx == 0) ? '\b' : EDIT_CHARS[(s_editIdx - 1) % (n - 1)];
-    ui_text_edit(s_editWhich == 0 ? "SSID" : "HASLO", s_editBuf, s_editPos,
-                 cand, s_editWhich == 1);
+    static const char* const LBL[4] = { "SSID 1", "HASLO 1", "SSID 2", "HASLO 2" };
+    uint8_t w = s_editWhich & 3u;
+    ui_text_edit(LBL[w], s_editBuf, s_editPos, cand, (w == 1 || w == 3));
 }
 
 static void editBegin(uint8_t which) {
     if (which == 0) {
         s_editFromScan = false;
         strlcpy(s_editBuf, net_ssid(), sizeof(s_editBuf));
+    } else if (which == 2) {
+        s_editFromScan = false;
+        strlcpy(s_editBuf, net_ssid2(), sizeof(s_editBuf));
+    } else if (which == 3) {
+        s_editFromScan = false;
+        strlcpy(s_editBuf, net_pass2(), sizeof(s_editBuf));
     } else if (s_editFromScan) {
         strlcpy(s_editBuf, (strcmp(s_editSsid, net_ssid()) == 0) ? net_pass() : "",
                 sizeof(s_editBuf));
@@ -122,13 +132,20 @@ static void editBegin(uint8_t which) {
 }
 
 static void editCommit() {
-    char ssid[33], pass[65];
-    strlcpy(ssid, net_ssid(), sizeof(ssid));
-    strlcpy(pass, net_pass(), sizeof(pass));
-    if (s_editWhich == 0) strlcpy(ssid, s_editBuf, sizeof(ssid));
-    else                  strlcpy(pass, s_editBuf, sizeof(pass));
-    if (s_editFromScan && s_editWhich == 1) strlcpy(ssid, s_editSsid, sizeof(ssid));
-    net_setCredentials(ssid, pass);
+    char s1[33], p1[65], s2[33], p2[65];
+    strlcpy(s1, net_ssid(),  sizeof(s1));
+    strlcpy(p1, net_pass(),  sizeof(p1));
+    strlcpy(s2, net_ssid2(), sizeof(s2));
+    strlcpy(p2, net_pass2(), sizeof(p2));
+    switch (s_editWhich) {
+        case 0:  strlcpy(s1, s_editBuf, sizeof(s1)); break;
+        case 1:  strlcpy(p1, s_editBuf, sizeof(p1)); break;
+        case 2:  strlcpy(s2, s_editBuf, sizeof(s2)); break;
+        default: strlcpy(p2, s_editBuf, sizeof(p2)); break;
+    }
+    if (s_editFromScan && s_editWhich == 1) strlcpy(s1, s_editSsid, sizeof(s1));
+    net_setCredentials2(s2, p2);        /* siec 2 - tylko zapis NVS */
+    net_setCredentials(s1, p1);         /* siec 1 + reconnect */
     s_editFromScan = false;
     s_editActive = false;
     wifiShow();
@@ -226,14 +243,19 @@ static void settingsSave() {
     p.end();
 }
 
+static bool infoTemp(float *t);          /* zdefiniowane nizej (okno INFORMACJE) */
+
 static void settingsShow() {
+    float tc = 0.0f;
+    bool  tok = infoTemp(&tc);
 #if CLOCK_ENABLE
     uint32_t c = clockNow();
     ui_settings(s_menu, s_bright, s_contrast,
                 (uint8_t)(c / 3600u), (uint8_t)((c / 60u) % 60u),
-                s_dateD, s_dateM, s_dateY, s_clock12h, net_status());
+                s_dateD, s_dateM, s_dateY, s_clock12h, net_status(), tc, tok);
 #else
-    ui_settings(s_menu, s_bright, s_contrast, 0, 0, 1, 1, 2024, false, net_status());
+    ui_settings(s_menu, s_bright, s_contrast, 0, 0, 1, 1, 2024, false,
+                net_status(), tc, tok);
 #endif
 }
 
@@ -242,6 +264,47 @@ static void settingsClose() {
     s_btnClick = false;
     settingsSave();
     ui_full(st);
+}
+
+/* ----  okno informacyjne: obrot enkodera na ekranie glownym  ---- */
+static uint32_t s_infoUntil = 0;
+static uint32_t s_infoPoll  = 0;
+static char     s_infoKey[48] = "";
+
+static bool infoTemp(float *t) {
+#if RTC_ENABLE
+    if (rtc_temp(t)) return true;            /* DS3231 = temperatura w obudowie */
+#endif
+#if defined(ESP32)
+    float c = temperatureRead();             /* awaryjnie: czujnik ESP32 */
+    if (c > -40.0f && c < 125.0f) { *t = c; return true; }
+#endif
+    return false;
+}
+
+static void infoClose() {
+    s_infoUntil = 0;
+    s_infoKey[0] = 0;
+    ui_full(st);
+}
+
+static void infoRefresh(bool force) {        /* odrysuj tylko gdy dane sie zmienily */
+    float t = 0.0f;
+    bool ok = infoTemp(&t);
+    uint32_t up = millis() / 1000UL;
+    char key[48];
+    snprintf(key, sizeof(key), "%d|%lu|%s",
+             ok ? (int)(t * 2.0f + (t < 0 ? -0.5f : 0.5f)) : -999,
+             (unsigned long)(up / 60UL), net_ip());
+    if (!force && strcmp(key, s_infoKey) == 0) return;
+    strlcpy(s_infoKey, key, sizeof(s_infoKey));
+    ui_info(t, ok, up);
+}
+
+static void infoOpen() {
+    s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
+    s_infoPoll  = millis();
+    infoRefresh(true);
 }
 
 static uint32_t  tfast = 0;
@@ -278,14 +341,23 @@ static const char* btnModeName() {
 }
 
 /* ===============  wybor pasma / filtra / ustawienie RS16  ============== */
+static bool s_filtHold = false;            /* reczne wymuszenie filtra z WWW */
+
 static void applyBandSelect(int b, bool driveMotor) {
     if (b < 0 || b >= NUM_BANDS) return;
     bool changed = (b != g_bandIdx);
     g_bandIdx = b;
 
+    if (changed && s_filtHold) {            /* reczny HOLD nie blokuje zmiany pasma */
+        s_filtHold   = false;
+        st.filtHold  = false;
+        st.filterIdx = 0xFF;                /* wymus ustawienie filtra z pasma */
+        wd_log("FILTRY: HOLD zwolniony (zmiana pasma na %s)", BANDS[b].name);
+    }
+
     if (st.filterIdx != BANDS[b].filterIdx) {   /* raz na zmiane pasma (bez zalewu serialu) */
         st.filterIdx = BANDS[b].filterIdx;
-        filter_set(st.filterIdx);
+        if (!s_filtHold) filter_set(st.filterIdx);
     }
     st.bandIdx = b;
 
@@ -302,10 +374,8 @@ static void applyBandSelect(int b, bool driveMotor) {
     }
 
     if (changed) {
-#if SERIAL_DEBUG
-        Serial.printf("BAND=%s idx=%d pos=%d filt=F%d\r\n",
-                      BANDS[b].name, b, st.rsPos, st.filterIdx);
-#endif
+        wd_log("BAND=%s idx=%d pos=%d filt=F%d",
+               BANDS[b].name, b, st.rsPos, st.filterIdx);
         ui_full(st);
     }
 }
@@ -323,6 +393,9 @@ static int rotPosStable() {
     if (rp != s_rotRaw) { s_rotRaw = rp; s_rotRawAt = millis(); }
     if (rp >= 0 && rp != s_rotPos && (millis() - s_rotRawAt) >= 25) {
         s_rotPos = rp;
+        wd_log("ROT pos=%d -> %s%s", rp,
+               (rp < ROTARY_BAND_COUNT) ? BANDS[ROTARY_MAP[rp]].name : "?",
+               g_autoMode ? "  (AUTO aktywny - pasmo z radia!)" : "");
 #if SERIAL_DEBUG
         Serial.printf("ROT pos=%d band=%s\r\n", rp,
                       (rp < ROTARY_BAND_COUNT)
@@ -370,10 +443,116 @@ static void setAutoMode(bool on) {
 #endif
     }
     ui_full(st);
-#if SERIAL_DEBUG
-    Serial.printf("AUTO=%d\n", g_autoMode ? 1 : 0);
-#endif
+    wd_log("MODE AUTO=%d", g_autoMode ? 1 : 0);
 }
+
+/* ===============  test z WWW: symulacja auto-przelaczania pasm  ========= */
+static bool     s_bandTest     = false;
+static uint8_t  s_bandTestIdx  = 0;
+static uint32_t s_bandTestAt   = 0;
+static bool     s_bandTestAuto = false;      /* tryb AUTO sprzed testu */
+
+void bandTestStart() {
+    if (s_bandTest) return;
+    s_bandTestAuto = g_autoMode;
+    s_bandTest     = true;
+    s_bandTestIdx  = 0;
+    s_bandTestAt   = millis() - BAND_TEST_STEP_MS;   /* pierwsze pasmo od razu */
+    setAutoMode(true);
+    wd_log("TEST PASM: START (tylko z antena / sztucznym obciazeniem!)");
+}
+
+void bandTestStop() {
+    if (!s_bandTest) return;
+    s_bandTest = false;
+    setAutoMode(s_bandTestAuto);
+    wd_log("TEST PASM: stop");
+}
+
+bool bandTestActive() { return s_bandTest; }
+int  bandTestBand()   { return s_bandTest ? g_bandIdx : -1; }
+
+/* jedno pasmo do przodu; po pelnym cyklu konczy test */
+static void bandTestPoll(bool autoMotor) {
+    if (millis() - s_bandTestAt < BAND_TEST_STEP_MS) return;
+    s_bandTestAt = millis();
+    int b = (int)(s_bandTestIdx % (uint8_t)NUM_BANDS);
+    s_bandTestIdx++;
+    st.freq = BANDS[b].loHz + 100000UL;          /* przyklad: dol pasma + 100 kHz */
+    applyBandSelect(b, autoMotor);
+    if (s_bandTestIdx >= (uint8_t)NUM_BANDS) bandTestStop();
+}
+
+/* ---- test z WWW: klikanie pojedynczych przekaznikow LPF (F0..F3) ---- */
+static bool     s_filtTest    = false;
+static uint8_t  s_filtTestIdx = 0;
+static uint32_t s_filtTestAt  = 0;
+static bool     s_filtTestOn  = false;
+
+void filterTestStart() {
+    if (s_filtTest) return;
+    s_filtTest    = true;
+    s_filtTestIdx = 0;
+    s_filtTestOn  = false;
+    s_filtTestAt  = millis() - FILT_TEST_ON_MS;      /* pierwszy klik od razu */
+    wd_log("TEST FILTROW: START (tylko z antena / sztucznym obciazeniem!)");
+}
+
+void filterTestStop() {
+    if (!s_filtTest) return;
+    s_filtTest = false;
+    filter_off();
+    st.filterIdx = 0xFF;                             /* wymus powrot do pasma */
+    wd_log("TEST FILTROW: stop");
+}
+
+bool filterTestActive() { return s_filtTest; }
+
+static void filterTestPoll() {
+    if (!s_filtTest) return;
+    uint32_t now = millis();
+    if (now - s_filtTestAt < (s_filtTestOn ? FILT_TEST_ON_MS : FILT_TEST_OFF_MS)) return;
+    s_filtTestAt = now;
+    if (s_filtTestOn) {
+        filter_off();
+        s_filtTestOn = false;
+        s_filtTestIdx = (uint8_t)((s_filtTestIdx + 1) % FILTER_COUNT);
+        if (s_filtTestIdx == 0) filterTestStop();    /* pelny cykl F0..F3 */
+    } else {
+        filter_set(s_filtTestIdx);
+        s_filtTestOn = true;
+    }
+}
+
+/* ---- reczne wymuszenie przekaznika (pomiar V na cewce multimetrem) ---- */
+static uint32_t s_filtHoldAt = 0;
+
+void filterHold(int idx) {
+    s_filtHold = true;
+    s_filtHoldAt = millis();
+    if (s_filtTest) filterTestStop();
+    if (idx < 0) filter_off();
+    else         filter_set((uint8_t)idx);
+    st.filtHold  = true;
+    st.filterIdx = (idx < 0) ? 0xFF : (uint8_t)idx;
+    wd_log("FILTRY: HOLD %d (band change / AUTO / TX zwalnia)", idx);
+    ui_full(st);
+}
+
+void filterHoldRelease() {
+    if (!s_filtHold) return;
+    s_filtHold = false;
+    st.filtHold = false;
+    st.filterIdx = 0xFF;                     /* wymus ponowne ustawienie z pasma */
+    if (g_bandIdx >= 0 && g_bandIdx < NUM_BANDS) {
+        st.filterIdx = BANDS[g_bandIdx].filterIdx;
+        filter_set(st.filterIdx);            /* od razu wroc do filtra z pasma */
+    }
+    wd_log("FILTRY: HOLD zwolniony (powrot do pasma)");
+    ui_full(st);
+}
+
+bool filterHoldActive() { return s_filtHold; }
 
 /* ===========================  przycisk  ================================ */
 static uint32_t s_btnDown = 0;
@@ -448,6 +627,7 @@ void setup() {
 #endif
     ui_setDate(s_dateD, s_dateM, s_dateY);
     net_begin();
+    wd_begin();
     ui_setBrightness(s_bright);
     ui_setContrast(s_contrast);
 #if CLOCK_ENABLE
@@ -476,6 +656,7 @@ void setup() {
 #endif
 
     applyBandSelect(0, (BAND_SWITCH == 0) && g_autoMode);  /* start: 80 m */
+    wd_log("ready (uart115200, ip=%s)", net_ip());
 #if SERIAL_DEBUG
     Serial.println("SETUP ok");
 #endif
@@ -483,6 +664,7 @@ void setup() {
 
 /* =============================  petla  ================================= */
 void loop() {
+    wd_loop();               /* WebDiag + OTA */
     ui_blinkPoll();          /* migniecia podswietlenia - dziala tez w menu */
 #if RF_COUNTER
     fc_loop();
@@ -506,8 +688,17 @@ void loop() {
 #endif
     const bool autoMotor = (BAND_SWITCH == 0 && MOTOR_ENABLE); /* silnik tylko RS16 z praca motora */
 
+    if (s_menu) {                                /* wejscie w menu konczy testy */
+        if (s_bandTest)  bandTestStop();
+        if (s_filtTest)  filterTestStop();
+    }
+
     if (!s_menu) {
-    if (g_autoMode && useCat) {
+    if (s_filtTest) {
+        filterTestPoll();
+    } else if (s_bandTest) {
+        bandTestPoll(autoMotor);
+    } else if (g_autoMode && useCat) {
         uint32_t f = cat_frequencyHz();
         st.freq = f;
         if (f >= FREQ_MIN && f <= FREQ_MAX) {
@@ -577,6 +768,11 @@ void loop() {
     bool tx = (millis() < s_txUntil);
     pa_setKey(tx);
     st.tx = tx;
+    if (tx) {                                   /* nadawanie = koniec testow */
+        if (s_bandTest) bandTestStop();
+        if (s_filtTest) filterTestStop();
+        filterHoldRelease();
+    }
 
     /* ----  tryb radia i status CAT  ---- */
     {
@@ -622,6 +818,8 @@ void loop() {
 #endif
     if (menuLong) {                         /* przytrzymanie = menu ekranu */
         if (!s_menu) {
+            s_infoUntil = 0;
+            s_infoKey[0] = 0;
             s_modeSel = false;
             st.modeSel = false;
             s_menu = 1;
@@ -709,14 +907,13 @@ void loop() {
             if ((int32_t)(millis() - s_menuUntil) > 0) settingsClose();
         } else if (s_wifiMenu) {
             if (d != 0) {
-                s_wifiSel = (uint8_t)(((int)s_wifiSel + d + 4) % 4);
+                s_wifiSel = (uint8_t)(((int)s_wifiSel + d + 6) % 6);
                 wifiShow();
                 s_menuUntil = millis() + SETTINGS_TIMEOUT_MS;
             }
             if (menuClick) {
-                if (s_wifiSel == 0)      editBegin(0);
-                else if (s_wifiSel == 1) editBegin(1);
-                else if (s_wifiSel == 2) scanBegin();
+                if (s_wifiSel <= 3)      editBegin(s_wifiSel);
+                else if (s_wifiSel == 4) scanBegin();
                 else { net_setCredentials(net_ssid(), net_pass()); wifiShow(); }
                 s_menuUntil = millis() + SETTINGS_TIMEOUT_MS;
             }
@@ -785,6 +982,14 @@ void loop() {
         }
     } else {
         int d = enc_delta();
+        if (menuClick && s_infoUntil) {         /* klik zamyka okno INFO */
+            infoClose();
+            menuClick = false;
+        }
+        if (d != 0 && !s_modeSel) {             /* obrot = okno informacyjne */
+            if (s_infoUntil) s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
+            else             infoOpen();
+        }
         if (menuClick) {                        /* klik = start / zatwierdzenie */
             s_modeSel = !s_modeSel;
             s_modeSelUntil = millis() + MODE_SEL_TIMEOUT_MS;
@@ -803,6 +1008,17 @@ void loop() {
         }
     }
 #endif
+
+    /* ----  temperatura do WWW (kafelek) ---- */
+    {
+        static uint32_t ttemp = 0;
+        if (millis() - ttemp > 2000) {
+            ttemp = millis();
+            float tc = 0.0f;
+            bool  ok = infoTemp(&tc);
+            wd_setTemp(tc, ok);
+        }
+    }
 
     /* ----  wyswietlanie  ---- */
     if (millis() - tfast > 150) {
@@ -882,12 +1098,20 @@ void loop() {
                 ui_full(st);
             }
         }
-        if (!s_menu) ui_fast(st);
+        if (s_filtHold && (uint32_t)(millis() - s_filtHoldAt) > FILT_HOLD_MAX_MS)
+            filterHoldRelease();             /* HOLD sam wraca do pasma */
+
+        if (s_infoUntil && !s_menu) {
+            if ((int32_t)(millis() - s_infoUntil) > 0) infoClose();
+            else if (millis() - s_infoPoll >= 1000) { s_infoPoll = millis(); infoRefresh(false); }
+        } else if (!s_menu) {
+            ui_fast(st);
+        }
     }
 
     /* ----  diagnostyka po serialu  ---- */
 #if SERIAL_DEBUG
-    /* komendy szeregowe: T=HH:MM:SS, SSID=..., PASS=..., WIFI=ssid,haslo, NET? */
+    /* komendy szeregowe: T=HH:MM:SS, SSID=..., PASS=..., WIFI=ssid,haslo, WIFI2=ssid,haslo, NET? */
     {
         static char line[96];
         static uint8_t len = 0;
@@ -929,6 +1153,15 @@ void loop() {
                         else   pass[0] = 0;
                         net_setCredentials(ssid, pass);
                         Serial.printf("WIFI=%s zapisane\r\n", ssid);
+                    } else if (!strncasecmp(line, "WIFI2=", 6)) {
+                        char ssid[33], pass[65];
+                        strlcpy(ssid, line + 6, sizeof(ssid));
+                        char *c = strchr(ssid, ',');
+                        if (c) { *c = 0; strlcpy(pass, c + 1, sizeof(pass)); }
+                        else   pass[0] = 0;
+                        net_setCredentials2(ssid, pass);
+                        net_setCredentials(net_ssid(), net_pass());   /* przelacz probe */
+                        Serial.printf("WIFI2=%s zapisane\r\n", ssid);
                     } else if (!strncasecmp(line, "D=", 2)) {
                         int d = 0, mo = 0, yy = 0;
                         if (sscanf(line + 2, "%d.%d.%d", &d, &mo, &yy) == 3 &&
@@ -991,9 +1224,11 @@ void loop() {
                         Serial.println("VOX?: RF_VOX=0");
 #endif
                     } else if (!strncasecmp(line, "NET?", 4)) {
-                        Serial.printf("WIFI=%s IP=%s NTP=%s\r\n",
+                        Serial.printf("WIFI=%s IP=%s NTP=%s AP=%d SSID1=%s SSID2=%s\r\n",
                                       net_status(), net_ip(),
-                                      net_connected() ? "start" : "-");
+                                      net_connected() ? "start" : "-",
+                                      net_apActive() ? 1 : 0,
+                                      net_ssid(), net_ssid2());
                     }
                 }
                 len = 0;

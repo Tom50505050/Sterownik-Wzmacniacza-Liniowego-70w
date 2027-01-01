@@ -7,6 +7,7 @@
 static const uint8_t DS3231_ADDR = 0x68;
 static const uint8_t REG_TIME    = 0x00;   /* 0x00..0x06: sek..rok      */
 static const uint8_t REG_STATUS  = 0x0F;   /* bit7 = OSF                */
+static const uint8_t REG_TEMP    = 0x11;   /* 0x11/0x12: temperatura    */
 
 static bool s_ok = false;
 
@@ -41,6 +42,15 @@ bool rtc_begin(void) {
     uint8_t st = 0;
     s_ok = regRead(REG_STATUS, &st, 1);
     return s_ok;
+}
+
+/* Temperatura z wewnetrznego czujnika DS3231: 10 bitow ze znakiem, 0.25 C/LSB. */
+bool rtc_temp(float *degC) {
+    uint8_t r[2];
+    if (!s_ok || !regRead(REG_TEMP, r, 2)) return false;
+    int16_t raw = (int16_t)(((uint16_t)r[0] << 8) | r[1]);
+    if (degC) *degC = (float)(raw >> 6) * 0.25f;
+    return true;
 }
 
 bool rtc_valid(void) {
@@ -98,6 +108,7 @@ bool rtc_set(uint8_t h, uint8_t m, uint8_t s,
 #else
 
 bool rtc_begin(void) { return false; }
+bool rtc_temp(float *) { return false; }
 bool rtc_valid(void) { return false; }
 bool rtc_get(uint8_t *, uint8_t *, uint8_t *, uint8_t *, uint8_t *, uint16_t *) { return false; }
 bool rtc_set(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t) { return false; }

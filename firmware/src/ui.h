@@ -13,6 +13,7 @@ struct UiState {
     bool     modeSel;      /* true = trwa wybor AUTO/MANUAL (enkoder)     */
     bool     motorBusy;    /* czy silnik sie porusza                      */
     uint8_t  filterIdx;    /* numer filtra XF-LPF-HF (0..3)               */
+    bool     filtHold;     /* true = filtr wymuszony recznie (WWW HOLD)   */
 };
 
 void ui_init();
@@ -25,12 +26,16 @@ void ui_setClock(uint32_t secOfDay, bool twelveHour);
 void ui_setDate(uint8_t day, uint8_t month, uint16_t year); /* czas + format 12/24h */
 void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
                  uint8_t hh, uint8_t mm, uint8_t dd, uint8_t mo, uint16_t yy,
-                 bool twelveHour, const char* wifi);
+                 bool twelveHour, const char* wifi,
+                 float tempC, bool tempOk);
                  /* 1 jasnosc, 2 kontrast, 3 godzina, 4 minuta, 5 dzien, 6 miesiac, 7 rok, 8 format, 9 wifi */
 void ui_wifi_menu(uint8_t sel, const char* ssid, const char* pass,
-                  const char* status, const char* ip, bool scanning);
+                  const char* ssid2, const char* pass2,
+                  const char* status, const char* ip,
+                  uint8_t apClients, uint32_t www, bool scanning);
 void ui_wifi_scan(uint8_t sel, uint8_t top, int count, bool scanning);
 void ui_text_edit(const char* title, const char* text, uint8_t pos,
                   char cand, bool masked);
+void ui_info(float tempC, bool tempOk, uint32_t upSec); /* okno INFO (obrot enkodera) */
 void ui_full(const UiState &st);   /* pelne odrysowanie (zmiana pasma/trybu) */
 void ui_fast(const UiState &st);   /* aktualizacja liczb i wskaznikow       */

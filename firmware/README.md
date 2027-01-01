@@ -1,5 +1,12 @@
 # Sterownik liniowego wzmacniacza mocy HF ~70 W
 
+> **Aktualny stan projektu (2026):** ekrany TFT (wskazówka „WYST. 1–5 W”, okno
+> INFORMACJE po obrocie enkodera, ustawienia z łukowym wskaźnikiem temperatury
+> DS3231), panel WWW z kafelkami + konfiguracja WiFi + OTA, płytka
+> `kicad/filtry_driver` oraz aktualny pinout opisuje główny
+> [README](../README.md). Część poniższa opisuje starszą wersję firmware
+> (RS16 + 74HC74/74HC595) i zostaje jako dokumentacja historyczna.
+
 Firmware dla **liniowego wzmacniacza mocy HF (SSB / AM / CW, 3,5-30 MHz)**
 do wspolpracy z transceiverem (np. **Xiegu G90**) pracujacym jako driver.
 Podglad ekranu: `mockup.png` (RX, CAT) i `mockup_tx.png` (TX, ~58 W).

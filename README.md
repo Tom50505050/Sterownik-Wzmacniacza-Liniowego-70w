@@ -1,11 +1,35 @@
 # Sterownik Wzmacniacza Liniowego 70 W
 
-Kontroler liniowego wzmacniacza mocy HF **70 W** (SSB/CW, 3,5–30 MHz)
-współpracujący z transceiverem (np. **Xiegu G90**) pracującym jako driver.
+Kontroler liniowego wzmacniacza mocy HF **70 W** (SSB/CW, 3,5–30 MHz) współpracujący
+z transceiverem (np. **Xiegu G90**) pracującym jako driver.
 
-**ESP32 DevKit** · TFT 3,5" ILI9488 (480×320) · enkoder EC11 ·
-**czteropozycyjny przełącznik pasm** · filtry XF-LPF-HF (74HC595) ·
-CAT (G90 COMM 3,5 mm) · opcjonalny RTC DS3231 (I2C)
+**ESP32 DevKitC** · TFT 3,5" ILI9488 (480×320, SPI) · enkoder EC11 · czteropozycyjny
+przełącznik pasm (2P4T) · filtry XF-LPF-HF · CAT (G90 COMM 3,5 mm) · RTC DS3231 ·
+**panel WWW z kafelkami** + OTA po WiFi
+
+**Dwie płytki KiCad 7:** `hf_pa_controller` (81 × 70 mm, 1 warstwa B.Cu) oraz
+`filtry_driver` (50 × 45 mm, 4 × BC547 — sterowanie przekaźnikami filtrów LPF).
+
+---
+
+## Ekrany
+
+![Ekrany TFT](docs/ekrany.png)
+
+*Czerwona wskazówka **WYST. 1–5 W** (optymalne wysterowanie G90) jest na każdym ekranie.*
+
+Okno **INFORMACJE** (wyskakuje po przekręceniu enkodera, zamyka się klikiem albo samo po 8 s):
+
+![Okno INFORMACJE](docs/ekran_info.png)
+
+**USTAWIENIA** — 9 pozycji + łukowy wskaźnik temperatury (DS3231, wnętrze obudowy):
+
+![Ustawienia](docs/ekran_ustawienia.png)
+
+**Panel WWW** (po podłączeniu do sieci WiFi, `http://<IP>/`) — kafelki: temperatura,
+filtr LPF, system, konfiguracja WiFi, testy, logika filtrów, log:
+
+![Panel WWW](docs/panel_www.png)
 
 ---
 
@@ -14,29 +38,52 @@ CAT (G90 COMM 3,5 mm) · opcjonalny RTC DS3231 (I2C)
 | Katalog | Zawartość |
 |---|---|
 | `firmware/` | projekt **PlatformIO** (Arduino) – pełne źródła |
-| `firmware/src/` | `main.cpp` (logika), `ui.cpp` (TFT), `pa.cpp` (PTT), `bands.cpp` (przełącznik pasm), `cat.cpp` (CAT), `rtc.cpp` (DS3231), `encoder.cpp` + `rotary.cpp` (EC11), `net.cpp`, `freq_counter.cpp` (PCNT) |
+| `firmware/src/` | `main.cpp` (logika), `ui.cpp` (TFT), `webdiag.cpp` (serwer WWW + OTA), `pa.cpp` (PTT + filtry), `bands.cpp`, `cat.cpp`, `rtc.cpp` (DS3231 + temperatura), `encoder.cpp`, `rotary.cpp`, `net.cpp`, `freq_counter.cpp` |
 | `firmware/include/config.h` | konfiguracja pinów i opcji |
-| `firmware/docs/` | `PINOUT.md` (pinout + opis), `bom.md`, `bom_hf_pa.csv` (lista elementów) |
+| `firmware/docs/` | `PINOUT.md`, `bom.md`, `bom_hf_pa.csv` |
 | `firmware/README.md` | szczegółowa dokumentacja firmware |
-| `kicad/` | projekt **KiCad 7**: schemat, PCB, footprinty (`hf_pa.pretty`), `fp-lib-table` |
-| `bin/hf_pa_controller_merged.bin` | scalony obraz firmware (flash od `0x0000`) |
+| `kicad/hf_pa_controller.*` | **płytka główna** – schemat, PCB, `hf_pa.pretty`, `fp-lib-table` |
+| `kicad/filtry_driver/` | **płytka drivera przekaźników** – schemat, PCB, generatory (`make_filtry*.py`), README |
+| `docs/` | zrzuty ekranów TFT, panelu WWW i renderów płytek (użyte w tym README) |
+| `bin/hf_pa_controller_merged.bin` | scalony obraz firmware (flash od `0x0000`, USB) |
 
 ---
 
 ## Funkcje firmware
 
-- ekran powitalny + **TFT 3,5" ILI9488** (480×320, tryb poziomy)
+- **TFT 3,5" ILI9488** (480×320): ekran powitalny, ekran główny (pasmo, częstotliwość,
+  tryb radia, stan CAT/RX/TX, zegar), menu ustawień, menu WiFi/edycja tekstu, skan sieci
 - **czteropozycyjny przełącznik pasm** (2P4T, GPIO32/33/25/26):
-  - 0 = 80 m, 1 = 40 m, 2 = 20/17 m + 30 m, 3 = 15/10 m
-- filtry **XF-LPF-HF** przełączane rejestrem **74HC595**
-- tryb **AUTO / MANUAL** (przycisk: krótko = SSB/AM, długo = AUTO/MANUAL)
+  0 = 80 m, 1 = 40 m, 2 = 20/17 m, 3 = 15/10 m
+- **filtry XF-LPF-HF** – jedna linia GPIO na przekaźnik (F0 = GPIO21, F1 = GPIO22,
+  F2 = GPIO14, F3 = GPIO13), `FILTER_ACTIVE_LOW 0` (HIGH = przekaźnik ON, driver BC547)
+- **okno INFORMACJE** po obrocie enkodera: wzmacniacz, wersja fw/hw, autor, temperatura,
+  IP/uptime — pełny ekran, gradient, karta temperatury z paskiem, 4 kafle, chipy
+- **ustawienia** (przytrzymanie enkodera): jasność, kontrast, czas, data, format 12/24 h,
+  WiFi — plus **łukowy wskaźnik temperatury** (łuk 270°, skala 0–80 °C, kolory:
+  zielony < 45 °C, bursztyn 45–60 °C, czerwony ≥ 60 °C)
+- **temperatura** z wewnętrznego czujnika DS3231 (rej. 0x11/0x12, 0,25 °C), awaryjnie
+  z czujnika ESP32
+- **AUTO / MANUAL** (klik enkodera + obrót): AUTO śledzi pasmo z CAT (G90) lub licznika RF,
+  MANUAL słucha przełącznika 4-poz.
 - **CAT**: G90 COMM 3,5 mm, 19200 8N1 TTL 3,3 V (TX = GPIO17, RX = GPIO15)
 - **PTT**: G90 ACC pin 1 → R1 10 kΩ → GPIO16
-- **RTC DS3231** (SDA = GPIO1, SCL = GPIO3), VCC 3,3 V przez zworkę ZW2
-- brak pomiarów SWR/ALC/HV/TEMP
+- **RTC DS3231** (SDA = GPIO1, SCL = GPIO3), podtrzymanie czasu po zaniku zasilania
+- **panel WWW** (`/`, `/dash`): kafelki (temperatura, filtr LPF, system, WiFi, testy,
+  logika filtrów, log), podgląd na żywo co 2 s (`/status`, `/log`), konfiguracja
+  dwóch sieci WiFi z poziomu strony (`/save`), testy przekaźników z WWW
+  (`/cmd?action=...`), polaryzacja filtrów w locie, **OTA** (`/ota`, `/update`)
+- tryb **AP** (captive portal) gdy brak sieci: `Wzmacniacz Liniowy KF 70W` / `1234567890`,
+  panel kafelków dostępny pod `/dash`
 - opcja `BAND_SWITCH` w `config.h`: `1` = 4-poz. rotka (domyślne), `0` = RS16 16-poz. + silnik
 
-## Płytka (KiCad)
+---
+
+## Płytki (KiCad)
+
+### 1. `hf_pa_controller` — płytka główna
+
+![Płytka główna](docs/hf_pa_controller_pcb.png)
 
 - **81 × 70 mm**, 1 warstwa miedzi (**B.Cu**), nadruk **F.SilkS**, 4 otwory M2.5
 - złącza: `J1 ACC`, `J2/J3` (ESP32), `J4/J5` pady P1…P38, `J6 miniPA`,
@@ -44,6 +91,19 @@ CAT (G90 COMM 3,5 mm) · opcjonalny RTC DS3231 (I2C)
 - zworki: **ZW1** (V1 → P31 = J3.12 = GPIO16), **ZW2** (3V3 → RTC_VCC)
 - napisy na B.Cu (lustrzane, czytelne z dołu): `SP9TNV`, `XIEGU G90`,
   `Sterownik Wzmacniacza Liniowego 70W`
+
+### 2. `filtry_driver` — driver przekaźników LPF
+
+![filtry_driver](docs/filtry_driver_pcb.png)
+
+- **50 × 45 mm**, 1 warstwa miedzi (**B.Cu**), 4 × **BC547** + 4 × 1 kΩ
+- wejście 5-pin (F0, F1, F2, F3, GND) z ESP32, wyjście 5-pin do złącza XF-LPF-HF
+- cewki przekaźników +12 V (z 13,8 V), emiter BC547 do masy → GPIO **HIGH** = przekaźnik ON
+- po co: płytka XF-LPF-HF ściąga cewkę do masy (pin J4), a GPIO 3,3 V nie wystarcza
+  (w stanie HIGH zostaje na cewce 8,7 V i przekaźnik nie puszcza)
+- generatory: `make_filtry.py` (PCB), `make_filtry_sch.py` (schemat), `render_filtry.py` (render)
+
+---
 
 ## Połączenia modułów (skrót)
 
@@ -87,6 +147,14 @@ Tryb domyślny `FILTER_DRIVE 1` — jedna linia GPIO na przekaźnik.
 Opcjonalnie 74HC595 (`FILTER_DRIVE 0`): DATA=GPIO21, CLK=GPIO22, LATCH=GPIO14.
 Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
 
+Płytka XF-LPF-HF ściąga cewkę do masy (pin J4), więc GPIO nie może sterować jej
+wprost (3,3 V w stanie HIGH zostawia na cewce 8,7 V — przekaźnik nie puszcza).
+Do tego jest pomocnicza płytka **`kicad/filtry_driver`**: 4× BC547 (E→GND,
+B←1 kΩ←GPIO, C→pin J4), 50 × 45 mm, jedna strona miedzi. GPIO **HIGH** =
+przekaźnik ON → `FILTER_ACTIVE_LOW 0`.
+
+---
+
 ## Piny ESP32 (komplet)
 
 | GPIO | Pad | Funkcja w projekcie | Uwagi |
@@ -99,15 +167,15 @@ Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
 | 5 | P29 | **TFT CS** | — |
 | 6–11 | P38/P37/P36, P16–P18 | pamięć flash modułu — **nie używać** | — |
 | 12 | P13 | silnik RS16 IN2 (tylko `BAND_SWITCH 0`) | pin strapping (MTDI) |
-| 13 | P15 | **filtr F3 = 15/10 m** (K4) | — |
-| 14 | P12 | **filtr F2 = 20/17 m** (K3) | + 74HC595 LATCH (opcja) |
+| 13 | P15 | **przełącznik filtrów F3 = 15/10 m** (K4 na XF-LPF-HF) | — |
+| 14 | P12 | **przełącznik filtrów F2 = 20/17 m** (K3 na XF-LPF-HF) | + 74HC595 LATCH (opcja) |
 | 15 | P35 | **CAT_RX** → J8.2 (tip, COMM 3,5 mm) | TTL 3,3 V, 19200 8N1 |
 | 16 | P31 | **PTT_IN** (ACC pin 1 → R1 10 kΩ) | opcja licznika RF (`PIN_RF_TAP`) |
 | 17 | P30 | **CAT_TX** → J8.1 (ring, COMM 3,5 mm) | TTL 3,3 V |
 | 18 | P28 | **TFT SCLK** | — |
 | 19 | P27 | enkoder **KEY** (przycisk) | INPUT_PULLUP |
-| 21 | P25 | **filtr F0 = 80 m** (K1) | + 74HC595 DATA (opcja) |
-| 22 | P22 | **filtr F1 = 40 m** (K2) | + 74HC595 CLK (opcja) |
+| 21 | P25 | **przełącznik filtrów F0 = 80 m** (K1 na XF-LPF-HF) | + 74HC595 DATA (opcja) |
+| 22 | P22 | **przełącznik filtrów F1 = 40 m** (K2 na XF-LPF-HF) | + 74HC595 CLK (opcja) |
 | 23 | P21 | **TFT MOSI** (SDA) | — |
 | 25 | P9 | rotka 2P4T **P2** / RS16 A2 | INPUT_PULLUP, aktywna do masy |
 | 26 | P10 | rotka 2P4T **P3** / RS16 A3 | INPUT_PULLUP |
@@ -124,10 +192,22 @@ Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
 
 ---
 
+---
+
 ## Wgrywanie
 
+**USB (esptool):**
 ```
 esptool.py --chip esp32 --port COMx --baud 115200 write_flash 0x0 bin/hf_pa_controller_merged.bin
+```
+
+**Po WiFi (OTA):** przeglądarka → `http://<IP>/ota` → plik `firmware.bin`
+(z `.pio/build/esp32dev/firmware.bin`), albo ArduinoOTA (host `hf-pa-controller`).
+
+**Budowanie:**
+```
+cd firmware
+pio run                 # firmware.bin + firmware.elf
 ```
 
 Pinout i BOM: `firmware/docs/PINOUT.md`, `firmware/docs/bom.md`.
