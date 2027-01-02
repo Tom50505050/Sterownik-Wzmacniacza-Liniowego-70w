@@ -57,18 +57,25 @@ filtr LPF, system, konfiguracja WiFi, testy, logika filtrów, log:
   0 = 80 m, 1 = 40 m, 2 = 20/17 m, 3 = 15/10 m
 - **filtry XF-LPF-HF** – jedna linia GPIO na przekaźnik (F0 = GPIO21, F1 = GPIO22,
   F2 = GPIO14, F3 = GPIO13), `FILTER_ACTIVE_LOW 0` (HIGH = przekaźnik ON, driver BC547)
-- **okno INFORMACJE** po obrocie enkodera: wzmacniacz, wersja fw/hw, autor,
-  **temperatury (wnętrze DS3231 + radiator NTC)**, IP/uptime — pełny ekran,
-  gradient, dwie karty temperatury z paskiem, 4 kafle, chipy
+- **temperatura radiatora na ekranie pasma**: obok daty w stopce (`41,2°C`) —
+  **zielona** poniżej progu granicznego, **czerwona** od progu; brak NTC → `--`
+- **okno INFORMACJE** po obrocie enkodera: dwie karty temperatury (wnętrze DS3231 +
+  radiator NTC) oraz **dwie pozycje edytowalne enkoderem**:
+  `LIMIT RADIATORA` (40–105 °C, domyślnie 80 °C) i `KALIBRACJA NTC` (±5 °C, krok 0,1 °C).
+  Obsługa: **obrót** = wybór pozycji, **klik** = edycja, **obrót w edycji** = zmiana
+  wartości, **klik** = zatwierdzenie (zapis do NVS), wyjście: hold / timeout
 - **ustawienia** (przytrzymanie enkodera): jasność, kontrast, czas, data, format 12/24 h,
   WiFi — plus **łukowy wskaźnik temperatury** (łuk 270°, skala 0–80 °C, kolory:
   zielony < 45 °C, bursztyn 45–60 °C, czerwony ≥ 60 °C)
 - **temperatura wnętrza** z DS3231 (rej. 0x11/0x12, 0,25 °C), awaryjnie z czujnika ESP32
 - **temperatura RADIATORA** — termistor **NTC 10 kΩ (B 3950)** na **GPIO36 (pad P3,
   ADC1_CH0)**: dzielnik 3V3 → 10 kΩ → GPIO36 → NTC → GND + 100 nF; przeliczenie
-  równaniem beta, wygładzanie EMA, progi 65 °C (ciepło) / 80 °C (gorąco);
-  brak NTC → łuk w USTAWIENIACH pokazuje temperaturę wnętrza
-- **okno INFORMACJE**: dwie karty — `TEMP. WNĘTRZA` i `RADIATOR`
+  równaniem beta, wygładzanie EMA; brak NTC → łuk w USTAWIENIACH pokazuje wnętrze
+- **STOP TX po przegrzaniu** — powyżej progu krytycznego (limit + 5 °C, domyślnie
+  85 °C) firmware sam odcina kluczowanie (`KEY_OUT` OFF, nadawanie zablokowane),
+  w panelu `KLUCZ` pokazuje **STOP**, w karcie radiatora chip `STOP TX`;
+  powrót TX po spadku o 3 °C (histereza). Brak NTC = brak blokady.
+  Zdarzenia trafiają do logu WWW: `STOP TX: radiator 86,2 C >= prog krytyczny 85 C`
 - **AUTO / MANUAL** (klik enkodera + obrót): AUTO śledzi pasmo z CAT (G90) lub licznika RF,
   MANUAL słucha przełącznika 4-poz.
 - **CAT**: G90 COMM 3,5 mm, 19200 8N1 TTL 3,3 V (TX = GPIO17, RX = GPIO15)

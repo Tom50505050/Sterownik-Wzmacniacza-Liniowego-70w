@@ -235,7 +235,18 @@
 #define NTC_BETA         3950.0f   /* wspolczynnik B [K]                   */
 #define NTC_TEMP_OFF     0.0f      /* korekta wskazania [C]                */
 #define NTC_T_WARN       65        /* ostrzezenie na ekranie [C]           */
-#define NTC_T_ALARM      80        /* alarm [C]                            */
+#define NTC_T_ALARM      80        /* domyslny prog graniczny [C]          */
+
+/* ---- prog graniczny radiatora + kalibracja NTC (z enkodera, okno INFO) ----
+ * Ekran pasma: temperatura radiatora obok daty - ZIELONA ponizej progu,
+ * CZERWONA od progu granicznego. Powyzej progu krytycznego (graniczny +
+ * RAD_CUT_MARGIN) firmware sam odcina nadawanie: KEY OFF -> STOP TX.         */
+#define RAD_LIMIT_DEFAULT 80      /* prog graniczny [C] (czerwony)          */
+#define RAD_LIMIT_MIN     40
+#define RAD_LIMIT_MAX     105
+#define RAD_CUT_MARGIN    5       /* krytyczna = graniczny + 5 C -> STOP TX */
+#define RAD_RESTORE_HYST  3       /* powrot TX ponizej krytycznej - 3 C     */
+#define NTC_CAL_LIMIT     5.0f    /* zakres kalibracji czujnika +-5 C       */
 
 /* progi dla temperatury WNETRZA obudowy (DS3231) - kolor na ekranie  */
 #define CLOCK_T_WARN     45

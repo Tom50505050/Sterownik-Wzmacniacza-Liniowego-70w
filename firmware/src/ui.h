@@ -14,6 +14,7 @@ struct UiState {
     bool     motorBusy;    /* czy silnik sie porusza                      */
     uint8_t  filterIdx;    /* numer filtra XF-LPF-HF (0..3)               */
     bool     filtHold;     /* true = filtr wymuszony recznie (WWW HOLD)   */
+    bool     txCut;        /* true = STOP TX (radiator za goracy)         */
 };
 
 void ui_init();
@@ -36,7 +37,10 @@ void ui_wifi_menu(uint8_t sel, const char* ssid, const char* pass,
 void ui_wifi_scan(uint8_t sel, uint8_t top, int count, bool scanning);
 void ui_text_edit(const char* title, const char* text, uint8_t pos,
                   char cand, bool masked);
-void ui_info(float tempC, bool tempOk, float radC, bool radOk,
-             uint32_t upSec);       /* okno INFO (obrot enkodera)           */
+void ui_setRadTemp(float t, bool ok);   /* radiator do stopki ekranu pasma  */
+void ui_setRadLimit(uint8_t lim);       /* prog graniczny [C] (kolor)       */
+void ui_info(float tempC, bool tempOk, float radC, bool radOk, uint32_t upSec,
+             uint8_t sel, bool edit, uint8_t radLimit, float cal);
+                                        /* okno INFO: temp. + limit/kalibracja */
 void ui_full(const UiState &st);   /* pelne odrysowanie (zmiana pasma/trybu) */
 void ui_fast(const UiState &st);   /* aktualizacja liczb i wskaznikow       */

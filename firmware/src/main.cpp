@@ -45,6 +45,14 @@ static uint32_t  s_menuUntil = 0;
 static uint8_t   s_bright    = BRIGHT_DEFAULT;
 static uint8_t   s_contrast  = CONTRAST_DEFAULT;
 
+/* ---- radiator: prog graniczny + kalibracja NTC (edycja w oknie INFO) ---- */
+static uint8_t   s_radLimit  = RAD_LIMIT_DEFAULT;  /* prog graniczny [C]  */
+static float     s_ntcCal    = NTC_TEMP_OFF;       /* kalibracja [C]      */
+static uint8_t   s_infoSel   = 0;                  /* 0=limit, 1=kalibracja */
+static bool      s_infoEdit  = false;              /* trwa zmiana wartosci */
+static bool      s_infoDirty = false;              /* trzeba zapisac NVS   */
+static bool      s_txCut     = false;              /* STOP TX (przegrzanie) */
+
 #if CLOCK_ENABLE
 static uint32_t  s_clockBase   = (uint32_t)CLOCK_DEFAULT_H * 3600u
                                + (uint32_t)CLOCK_DEFAULT_M * 60u;
@@ -225,9 +233,17 @@ static void settingsLoad() {
         s_dateM = (uint8_t)((dv / 100u) % 100u);
         s_dateD = (uint8_t)(dv % 100u);
     }
+    s_radLimit = p.getUChar("tlim", RAD_LIMIT_DEFAULT);
+    s_ntcCal   = p.getFloat("tcal", NTC_TEMP_OFF);
     p.end();
     if (s_bright > 100)   s_bright = BRIGHT_DEFAULT;
     if (s_contrast > 100) s_contrast = CONTRAST_DEFAULT;
+    if (s_radLimit < RAD_LIMIT_MIN || s_radLimit > RAD_LIMIT_MAX)
+        s_radLimit = RAD_LIMIT_DEFAULT;
+    if (s_ntcCal < -NTC_CAL_LIMIT || s_ntcCal > NTC_CAL_LIMIT)
+        s_ntcCal = NTC_TEMP_OFF;
+    ntc_setOffset(s_ntcCal);
+    ui_setRadLimit(s_radLimit);
 }
 
 static void settingsSave() {
@@ -241,6 +257,8 @@ static void settingsSave() {
 #endif
     p.putUInt("date", (uint32_t)s_dateY * 10000u
                     + (uint32_t)s_dateM * 100u + s_dateD);
+    p.putUChar("tlim", s_radLimit);
+    p.putFloat("tcal", s_ntcCal);
     p.end();
 }
 
@@ -296,8 +314,11 @@ static bool radTemp(float *t) {              /* radiator: termistor NTC (ADC1) *
 }
 
 static void infoClose() {
+    if (s_infoDirty) { settingsSave(); s_infoDirty = false; }
     s_infoUntil = 0;
     s_infoKey[0] = 0;
+    s_infoEdit = false;
+    s_infoSel  = 0;
     ui_full(st);
 }
 
@@ -306,20 +327,41 @@ static void infoRefresh(bool force) {        /* odrysuj tylko gdy dane sie zmien
     bool ok = infoTemp(&t);
     bool rok = radTemp(&r);
     uint32_t up = millis() / 1000UL;
-    char key[64];
-    snprintf(key, sizeof(key), "%d|%d|%lu|%s",
+    char key[80];
+    snprintf(key, sizeof(key), "%d|%d|%lu|%s|%d|%d|%d",
              ok  ? (int)(t * 2.0f + (t < 0 ? -0.5f : 0.5f)) : -999,
              rok ? (int)(r * 2.0f + (r < 0 ? -0.5f : 0.5f)) : -999,
-             (unsigned long)(up / 60UL), net_ip());
+             (unsigned long)(up / 60UL), net_ip(),
+             (int)s_infoSel, s_infoEdit ? 1 : 0, (int)s_radLimit);
     if (!force && strcmp(key, s_infoKey) == 0) return;
     strlcpy(s_infoKey, key, sizeof(s_infoKey));
-    ui_info(t, ok, r, rok, up);
+    ui_info(t, ok, r, rok, up, s_infoSel, s_infoEdit, s_radLimit, s_ntcCal);
 }
 
 static void infoOpen() {
     s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
     s_infoPoll  = millis();
+    s_infoEdit  = false;
+    s_infoSel   = 0;
     infoRefresh(true);
+}
+
+/* Zmiana wartosci w oknie INFO (obrot enkodera w trybie edycji). */
+static void infoStep(int d) {
+    if (s_infoSel == 0) {
+        int v = (int)s_radLimit + d;
+        if (v < RAD_LIMIT_MIN) v = RAD_LIMIT_MIN;
+        if (v > RAD_LIMIT_MAX) v = RAD_LIMIT_MAX;
+        s_radLimit = (uint8_t)v;
+        ui_setRadLimit(s_radLimit);
+    } else {
+        float v = s_ntcCal + 0.1f * (float)d;
+        if (v < -NTC_CAL_LIMIT) v = -NTC_CAL_LIMIT;
+        if (v >  NTC_CAL_LIMIT) v =  NTC_CAL_LIMIT;
+        s_ntcCal = v;
+        ntc_setOffset(s_ntcCal);
+    }
+    s_infoDirty = true;
 }
 
 static uint32_t  tfast = 0;
@@ -781,7 +823,40 @@ void loop() {
     }
 #endif
     if (rf || pttIn) s_txUntil = millis() + TX_HOLD_MS;
-    bool tx = (millis() < s_txUntil);
+
+    /* ----  radiator: prog graniczny (czerwony) i krytyczny (STOP TX)  ----
+     * Powyzej limitu + RAD_CUT_MARGIN firmware sam odcina nadawanie;
+     * powrot po spadku o RAD_RESTORE_HYST. Brak NTC = nie blokuje TX.      */
+    {
+        static uint32_t trad = 0;
+        if (millis() - trad >= 250) {
+            trad = millis();
+            float rc = 0.0f;
+            bool rok = radTemp(&rc);
+            ui_setRadTemp(rc, rok);
+            bool cut = s_txCut;
+            if (rok) {
+                float crit = (float)((int)s_radLimit + RAD_CUT_MARGIN);
+                if (!cut && rc >= crit)                          cut = true;
+                else if (cut && rc <= crit - (float)RAD_RESTORE_HYST) cut = false;
+            } else if (cut) {
+                cut = false;                    /* awaria NTC - nie blokuj TX */
+            }
+            if (cut != s_txCut) {
+                s_txCut = cut;
+                st.txCut = cut;
+                if (cut)
+                    wd_log("STOP TX: radiator %.1f C >= prog krytyczny %d C (limit %u C)",
+                           (double)rc, (int)s_radLimit + RAD_CUT_MARGIN,
+                           (unsigned)s_radLimit);
+                else
+                    wd_log("TX przywrocone: radiator %.1f C (limit %u C)",
+                           (double)rc, (unsigned)s_radLimit);
+            }
+        }
+    }
+
+    bool tx = (millis() < s_txUntil) && !s_txCut;
     pa_setKey(tx);
     st.tx = tx;
     if (tx) {                                   /* nadawanie = koniec testow */
@@ -834,8 +909,11 @@ void loop() {
 #endif
     if (menuLong) {                         /* przytrzymanie = menu ekranu */
         if (!s_menu) {
+            if (s_infoDirty) { settingsSave(); s_infoDirty = false; }
             s_infoUntil = 0;
             s_infoKey[0] = 0;
+            s_infoEdit = false;
+            s_infoSel  = 0;
             s_modeSel = false;
             st.modeSel = false;
             s_menu = 1;
@@ -996,16 +1074,24 @@ void loop() {
         }
         if ((int32_t)(millis() - s_menuUntil) > 0) settingsClose();
         }
-    } else {
+    } else if (s_infoUntil) {                   /* okno INFO: limit + kalibracja */
         int d = enc_delta();
-        if (menuClick && s_infoUntil) {         /* klik zamyka okno INFO */
-            infoClose();
+        if (d != 0) {
+            if (s_infoEdit) infoStep(d);        /* edycja -> zmiana wartosci    */
+            else            s_infoSel = (uint8_t)((s_infoSel + 1) % 2);
+            s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
+            infoRefresh(true);
+        }
+        if (menuClick) {                        /* klik = edytuj / zatwierdz    */
+            s_infoEdit = !s_infoEdit;
+            if (!s_infoEdit && s_infoDirty) { settingsSave(); s_infoDirty = false; }
+            s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
+            infoRefresh(true);
             menuClick = false;
         }
-        if (d != 0 && !s_modeSel) {             /* obrot = okno informacyjne */
-            if (s_infoUntil) s_infoUntil = millis() + (uint32_t)INFO_WINDOW_MS;
-            else             infoOpen();
-        }
+    } else {
+        int d = enc_delta();
+        if (d != 0 && !s_modeSel) infoOpen();   /* obrot = okno informacyjne */
         if (menuClick) {                        /* klik = start / zatwierdzenie */
             s_modeSel = !s_modeSel;
             s_modeSelUntil = millis() + MODE_SEL_TIMEOUT_MS;

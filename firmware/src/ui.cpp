@@ -115,6 +115,41 @@ static void drawClock(bool inFooter) {
     s_clockMin = clockKey();
 }
 
+/* =================  temperatura RADIATORA (stopka ekranu pasma)  ======== */
+static float   s_radT   = NAN;              /* ostatni odczyt NTC [C]     */
+static bool    s_radOk  = false;            /* false = brak czujnika      */
+static uint8_t s_radLim = RAD_LIMIT_DEFAULT;/* prog graniczny [C]         */
+static int32_t s_radKey = -1;               /* stan ostatnio narysowany   */
+
+void ui_setRadTemp(float t, bool ok) { s_radT = t; s_radOk = ok; }
+void ui_setRadLimit(uint8_t lim)     { s_radLim = lim; }
+
+/* Obok daty: "41,2°C" - ZIELONA < prog, CZERWONA >= prog, "--" gdy brak NTC. */
+static void drawRadTemp() {
+    char b[14];
+    uint16_t col = C_MUTED;
+    int32_t key = 0x7FFFFFFF;
+    if (s_radOk) {
+        bool hot = (s_radT >= (float)s_radLim);
+        col = hot ? C_RED : C_GREEN;
+        int v10 = (int)(s_radT * 10.0f + (s_radT < 0.0f ? -0.5f : 0.5f));
+        if (v10 >= 1000) snprintf(b, sizeof(b), "%d\xC2\xB0" "C", (v10 + 5) / 10);
+        else if (v10 < 0) snprintf(b, sizeof(b), "-%d,%d\xC2\xB0" "C", -v10 / 10, -v10 % 10);
+        else             snprintf(b, sizeof(b), "%d,%d\xC2\xB0" "C", v10 / 10, v10 % 10);
+        key = (int32_t)v10 + (hot ? 100000 : 0);
+    } else {
+        snprintf(b, sizeof(b), "--");
+    }
+    if (key == s_radKey) return;
+    s_radKey = key;
+    tft.fillRect(298, 290, 56, 26, C_PANEL);
+    fontBase();
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextColor(col, C_PANEL);
+    tft.drawString(b, 350, 303);
+    tft.setTextDatum(MC_DATUM);
+}
+
 /* ============================  naglowek  ================================= */
 static void drawTxPill(bool tx) {
     uint16_t fill = tx ? C_RED : C_PANEL2;
@@ -296,8 +331,9 @@ static void drawNoMeters(const UiState &st) {
             tft.setTextColor(st.autoMode ? C_GREEN : C_TXT, C_PANEL);
             snprintf(b, sizeof(b), "%s", st.autoMode ? "AUTO" : "MANUAL");
         } else {
-            tft.setTextColor(st.tx ? C_RED : C_ACC, C_PANEL);
-            snprintf(b, sizeof(b), "%s", st.tx ? "TX" : "RX");
+            tft.setTextColor((st.tx || st.txCut) ? C_RED : C_ACC, C_PANEL);
+            snprintf(b, sizeof(b), "%s",
+                     st.txCut ? "STOP" : (st.tx ? "TX" : "RX"));
         }
         tft.drawString(b, 332, y0 + 42);
     }
@@ -307,7 +343,7 @@ static void drawNoMeters(const UiState &st) {
 
 static int      s_nmBand = -9;
 static uint32_t s_nmFreq = 0xFFFFFFFFu;
-static bool     s_nmTx = false, s_nmAuto = false, s_nmCat = false;
+static bool     s_nmTx = false, s_nmAuto = false, s_nmCat = false, s_nmCut = false;
 static int      s_nmFilt = -9;
 static char     s_nmIp[16] = "";
 
@@ -426,7 +462,7 @@ static void drawFooter(const UiState &st) {
     /* chipy filtrow F0..F4 */
     uint16_t fcol = st.filtHold ? C_AMBER : C_ACC;   /* HOLD = bursztyn */
     for (int i = 0; i < FILTER_COUNT; ++i) {
-        int x = 10 + i * 25;
+        int x = 8 + i * 24;
         bool on = (i == st.filterIdx);
         tft.fillRoundRect(x, 292, 22, 22, 6, on ? fcol : C_PANEL2);
         if (!on) tft.drawRoundRect(x, 292, 22, 22, 6, C_EDGE);
@@ -438,12 +474,12 @@ static void drawFooter(const UiState &st) {
     }
 
     /* RS16 */
-    tft.fillRoundRect(138, 292, 54, 22, 7, C_PANEL2);
-    tft.drawRoundRect(138, 292, 54, 22, 7, st.motorBusy ? C_AMBER : C_EDGE);
+    tft.fillRoundRect(108, 292, 48, 22, 7, C_PANEL2);
+    tft.drawRoundRect(108, 292, 48, 22, 7, st.motorBusy ? C_AMBER : C_EDGE);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_TXT, C_PANEL2);
     snprintf(b, sizeof(b), "RS%d", st.rsPos);
-    tft.drawString(b, 165, 303);
+    tft.drawString(b, 132, 303);
 
     /* AUTO / MAN (wybor enkoderem: podswietlony na bursztynowo) */
     bool au = st.autoMode;
@@ -451,17 +487,18 @@ static void drawFooter(const UiState &st) {
     uint16_t abg = sel ? C_AMBER : (au ? C_AUTOBG : C_PANEL2);
     uint16_t aed = sel ? C_AMBER : (au ? C_GREEN : C_EDGE);
     uint16_t atx = sel ? C_DARKTX : (au ? C_GREEN : C_MUTED);
-    tft.fillRoundRect(198, 292, 56, 22, 7, abg);
-    tft.drawRoundRect(198, 292, 56, 22, 7, aed);
-    if (sel) tft.drawRoundRect(197, 291, 58, 24, 8, C_AMBER);
+    tft.fillRoundRect(160, 292, 52, 22, 7, abg);
+    tft.drawRoundRect(160, 292, 52, 22, 7, aed);
+    if (sel) tft.drawRoundRect(159, 291, 54, 24, 8, C_AMBER);
     tft.setTextColor(atx, abg);
-    tft.drawString(au ? "AUTO" : "MAN", 226, 303);
+    tft.drawString(au ? "AUTO" : "MAN", 186, 303);
 
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(C_TXT, C_PANEL);
-    tft.drawString(s_dateStr, 264, 303);
+    tft.drawString(s_dateStr, 216, 303);
     tft.setTextFont(2);
 
+    drawRadTemp();                 /* temperatura radiatora obok daty */
     drawClock(true);
 }
 
@@ -656,8 +693,8 @@ void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
     bool  useRad = radOk;
     float tVal   = useRad ? radC : tempC;
     bool  tOk    = useRad ? true : tempOk;
-    int   tWarn  = useRad ? NTC_T_WARN  : CLOCK_T_WARN;
-    int   tAlarm = useRad ? NTC_T_ALARM : CLOCK_T_ALARM;
+    int   tWarn  = useRad ? (int)s_radLim - 15 : CLOCK_T_WARN;
+    int   tAlarm = useRad ? (int)s_radLim      : CLOCK_T_ALARM;
     tft.fillRoundRect(338, 48, 130, 178, 14, C_PANEL);
     tft.drawRoundRect(338, 48, 130, 178, 14, C_EDGE);
     tft.setTextFont(2);
@@ -836,12 +873,14 @@ void ui_text_edit(const char* title, const char* text, uint8_t pos,
 /* ================  okno informacyjne (obrot enkodera)  ================== */
 /* Karta temperatury 224 x 94: etykieta, duza wartosc, chip stanu, pasek 0..80 C. */
 static void drawTempCard(int x0, int y0, int w, const char* label,
-                         float t, bool ok, int warnC, int alarmC) {
+                         float t, bool ok, int warnC, int alarmC,
+                         int cutC = 0, const char* cutTxt = "STOP") {
     const int h = 94;
-    uint16_t tc = !ok ? C_MUTED : (t >= (float)alarmC ? C_RED
-                                : (t >= (float)warnC ? C_AMBER : C_GREEN));
-    const char *st = !ok ? "BRAK" : (t >= (float)alarmC ? "GORĄCO"
-                   : (t >= (float)warnC ? "CIEPŁO" : "OK"));
+    bool cut = ok && cutC > 0 && t >= (float)cutC;
+    uint16_t tc = !ok ? C_MUTED : (cut ? C_RED : (t >= (float)alarmC ? C_RED
+                                : (t >= (float)warnC ? C_AMBER : C_GREEN)));
+    const char *st = !ok ? "BRAK" : (cut ? cutTxt : (t >= (float)alarmC ? "GORĄCO"
+                   : (t >= (float)warnC ? "CIEPŁO" : "OK")));
     tft.fillRoundRect(x0, y0, w, h, 14, C_PANEL);
     tft.drawRoundRect(x0, y0, w, h, 14, C_EDGE);
     tft.fillRoundRect(x0 + 14, y0 + 7, 4, 16, 2, tc);
@@ -882,8 +921,9 @@ static void drawTempCard(int x0, int y0, int w, const char* label,
     }
 }
 
-void ui_info(float tempC, bool tempOk, float radC, bool radOk, uint32_t upSec) {
-    char b[32];
+void ui_info(float tempC, bool tempOk, float radC, bool radOk, uint32_t upSec,
+             uint8_t sel, bool edit, uint8_t radLimit, float cal) {
+    char b[48];
 
     /* tlo: delikatny gradient granatu */
     for (int y = 0; y < 320; ++y) {
@@ -910,51 +950,74 @@ void ui_info(float tempC, bool tempOk, float radC, bool radOk, uint32_t upSec) {
     tft.drawFastHLine(12, 42, 456, C_EDGE);
 
     /* ---- dwie karty temperatury: wnetrze (DS3231) + radiator (NTC) ---- */
-    drawTempCard(12, 48, 224, "TEMP. WNĘTRZA", tempC, tempOk,
+    drawTempCard(12, 46, 224, "TEMP. WNĘTRZA", tempC, tempOk,
                  CLOCK_T_WARN, CLOCK_T_ALARM);
-    drawTempCard(244, 48, 224, "RADIATOR", radC, radOk, NTC_T_WARN, NTC_T_ALARM);
+    drawTempCard(244, 46, 224, "RADIATOR", radC, radOk,
+                 (int)radLimit - 15, radLimit,
+                 (int)radLimit + RAD_CUT_MARGIN, "STOP TX");
 
-/* ---- 4 kafle: wzmacniacz / wersja / autor / system ---- */
-    static const char* const CL[4] = { "WZMACNIACZ", "WERSJA", "AUTOR", "SYSTEM" };
-    char cv[4][30];
-    snprintf(cv[0], sizeof(cv[0]), "70 W SSB/CW");
-    snprintf(cv[1], sizeof(cv[1]), "fw %s / hw %s", FW_VERSION, HW_REVISION);
-    snprintf(cv[2], sizeof(cv[2]), "%s", FW_AUTHOR);
-    snprintf(cv[3], sizeof(cv[3]), "%s  %02lu:%02lu",
-             net_ip()[0] ? net_ip() : "brak IP",
-             (unsigned long)(upSec / 3600UL), (unsigned long)((upSec / 60UL) % 60UL));
-    for (int i = 0; i < 4; ++i) {
-        int x0 = (i & 1) ? 244 : 12;
-        int y0 = 150 + (i >> 1) * 60;
-        tft.fillRoundRect(x0, y0, 224, 54, 12, C_PANEL);
-        tft.drawRoundRect(x0, y0, 224, 54, 12, C_EDGE);
+    /* ---- pozycje ustawiane enkoderem: limit radiatora + kalibracja NTC ----
+     * obrot = wybor pozycji, klik = edycja, obrot w edycji = zmiana wartosci */
+    for (int i = 0; i < 2; ++i) {
+        int y0 = 146 + i * 30;
+        bool act = (sel == (uint8_t)i);
+        uint16_t bg   = act ? C_PANEL2 : C_PANEL;
+        uint16_t edge = act ? (edit ? C_AMBER : C_ACC) : C_EDGE;
+        tft.fillRoundRect(12, y0, 456, 26, 8, bg);
+        tft.drawRoundRect(12, y0, 456, 26, 8, edge);
+        if (act && edit) tft.drawRoundRect(11, y0 - 1, 458, 28, 9, C_AMBER);
+
         tft.setTextFont(2);
         tft.setTextDatum(ML_DATUM);
-        tft.setTextColor(C_MUTED, C_PANEL);
-        tft.drawString(CL[i], x0 + 15, y0 + 16);
-        tft.setFreeFont(&FreeSansBold12pt7b);
-        tft.setTextColor((i == 2) ? C_ACC : C_TXT, C_PANEL);
-        tft.drawString(cv[i], x0 + 15, y0 + 37);
-        tft.setFreeFont(NULL);
-        fontBase();
+        tft.setTextColor(act ? C_TXT : C_MUTED, bg);
+        if (i == 0)
+            snprintf(b, sizeof(b), "LIMIT RADIATORA  (STOP TX >= %u C)",
+                     (unsigned)(radLimit + RAD_CUT_MARGIN));
+        else
+            snprintf(b, sizeof(b), "KALIBRACJA NTC");
+        tft.drawString(b, 24, y0 + 13);
+
+        tft.setTextDatum(MR_DATUM);
+        tft.setTextColor(act ? (edit ? C_AMBER : C_ACC) : C_TXT, bg);
+        if (i == 0) {
+            snprintf(b, sizeof(b), "%u\xC2\xB0" "C", (unsigned)radLimit);
+        } else {
+            snprintf(b, sizeof(b), "%+.1f\xC2\xB0" "C", (double)cal);
+            for (char *q = b; *q; ++q) if (*q == '.') *q = ',';
+        }
+        tft.drawString(b, 456, y0 + 13);
     }
 
-    /* ---- dolny pasek: chipy (zakres / sterowanie / filtr) + podpowiedz ---- */
-    static const char* const CH[3] = { "3,5-30 MHz", "G90 - CAT", "XF-LPF-HF" };
+    /* ---- urzadzenie (kompaktowo) ---- */
     tft.setTextFont(2);
     tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_MUTED);
+    snprintf(b, sizeof(b), "WZMACNIACZ 70 W SSB/CW   |   fw %s / hw %s",
+             FW_VERSION, HW_REVISION);
+    tft.drawString(b, 24, 222);
+    snprintf(b, sizeof(b), "AUTOR %s   |   %s  %02lu:%02lu", FW_AUTHOR,
+             net_ip()[0] ? net_ip() : "brak IP",
+             (unsigned long)(upSec / 3600UL),
+             (unsigned long)((upSec / 60UL) % 60UL));
+    tft.drawString(b, 24, 242);
+
+    /* ---- dolny pasek: chipy + podpowiedz ---- */
+    static const char* const CH[3] = { "3,5-30 MHz", "G90 - CAT", "XF-LPF-HF" };
     int cx = 12;
     for (int i = 0; i < 3; ++i) {
         int w = tft.textWidth(CH[i]) + 24;
-        tft.fillRoundRect(cx, 274, w, 24, 12, C_PANEL2);
-        tft.drawRoundRect(cx, 274, w, 24, 12, C_ACCD);
+        tft.fillRoundRect(cx, 264, w, 24, 12, C_PANEL2);
+        tft.drawRoundRect(cx, 264, w, 24, 12, C_ACCD);
+        tft.setTextDatum(ML_DATUM);
         tft.setTextColor(C_ACC, C_PANEL2);
-        tft.drawString(CH[i], cx + 12, 286);
+        tft.drawString(CH[i], cx + 12, 276);
         cx += w + 8;
     }
-    tft.setTextDatum(MR_DATUM);
+    tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_MUTED);
-    tft.drawString("klik = zamknij", 468, 286);
+    tft.drawString(edit ? "obrot=zmien wartosc | klik=zatwierdz"
+                        : "obrot=wybierz | klik=edytuj | hold=wyjscie",
+                  240, 306);
     fontBase();
 }
 
@@ -968,6 +1031,7 @@ void ui_full(const UiState &st) {
     s_nmAuto = st.autoMode; s_nmFilt = st.filterIdx; s_nmCat = st.catLink;
     strlcpy(s_nmIp, net_ip(), sizeof(s_nmIp));
 
+    s_radKey = -1;                    /* wymus przerysowanie temperatury */
     drawFooter(st);
     s_filtPrev = st.filterIdx;
     s_rsPrev   = st.rsPos;
@@ -1009,10 +1073,11 @@ void ui_fast(const UiState &st) {    /* chip zrodla CAT/MAN: zalezy od AUTO/MANU
     /* panel odswiezamy po zmianie pasma / trybu / filtra / TX / IP */
     if (st.bandIdx != s_nmBand || st.freq != s_nmFreq || st.tx != s_nmTx ||
         st.autoMode != s_nmAuto || st.filterIdx != s_nmFilt || st.catLink != s_nmCat ||
-        strcmp(s_nmIp, net_ip()) != 0) {
+        st.txCut != s_nmCut || strcmp(s_nmIp, net_ip()) != 0) {
         drawNoMeters(st);
         s_nmBand = st.bandIdx; s_nmFreq = st.freq; s_nmTx = st.tx;
         s_nmAuto = st.autoMode; s_nmFilt = st.filterIdx; s_nmCat = st.catLink;
+        s_nmCut  = st.txCut;
         strlcpy(s_nmIp, net_ip(), sizeof(s_nmIp));
     }
 
@@ -1029,4 +1094,5 @@ void ui_fast(const UiState &st) {    /* chip zrodla CAT/MAN: zalezy od AUTO/MANU
     } else {
         if (clockKey() != s_clockMin) drawClock(true);
     }
+    drawRadTemp();                    /* tylko gdy zmienila sie wartosc/kolor */
 }
