@@ -99,6 +99,22 @@ for k in range(4):
     seg(cx, yc, cx, PIN_Y[k], "OUT%d" % k)
     seg(cx, PIN_Y[k], HDR2[0], PIN_Y[k], "OUT%d" % k)
 
+# ---------------- GND: drzewo sciezek (1 warstwa) ----------------
+# pion miedzy rezystorami (x=15) zbiera wszystkie emitery, szyna dolna laczy
+# J1.5 (lewa krawedz) i J2.5 (prawa krawedz).
+GND_X   = 15.0
+GND_BUS = 43.60
+GND_L   = 1.00
+GND_R   = 48.80
+seg(HDR[0], PIN_Y[4], GND_L, PIN_Y[4], "GND", 0.6)      # J1.5 -> w lewo
+seg(GND_L, PIN_Y[4], GND_L, GND_BUS, "GND", 0.6)        # lewa krawedz w dol
+seg(GND_L, GND_BUS, GND_R, GND_BUS, "GND", 0.6)         # szyna dolna
+seg(GND_R, GND_BUS, GND_R, PIN_Y[4], "GND", 0.6)        # prawa krawedz w gore
+seg(GND_R, PIN_Y[4], HDR2[0], PIN_Y[4], "GND", 0.6)     # -> J2.5
+seg(GND_X, GND_BUS, GND_X, ROWS[0] - 2.54, "GND", 0.6)  # pion przez emitery
+for k, y in enumerate(ROWS):
+    seg(GND_X, y - 2.54, QX, y - 2.54, "GND", 0.6)      # -> emiter Qk
+
 # ---------------- footprinty (tekst) ----------------
 FP = [fp_header("J1", "IN_GPIO", HDR[0], HDR[1], ["F0", "F1", "F2", "F3", "GND"]),
       fp_header("J2", "OUT_LPF", HDR2[0], HDR2[1], ["OUT0", "OUT1", "OUT2", "OUT3", "GND"])]

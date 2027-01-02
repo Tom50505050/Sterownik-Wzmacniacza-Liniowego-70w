@@ -18,8 +18,16 @@ d = ImageDraw.Draw(img)
 def X(x): return MX + x * SC
 def Y(y): return MY + y * SC
 
-# --- strefa GND (miedz) ---
-d.rectangle([X(0.8), Y(0.8), X(W - 0.8), Y(H - 0.8)], fill="#ffe9b8")
+# --- strefa GND: w pliku NIE jest wypelniona (KiCad wypelnia klawiszem B),
+#     wiec rysujemy tylko zakres/obrys przerywany ---
+zx0, zy0, zx1, zy1 = X(0.8), Y(0.8), X(W - 0.8), Y(H - 0.8)
+step = int(1.6 * SC)
+for xx in range(int(zx0), int(zx1), step * 2):
+    d.line([xx, zy0, min(xx + step, zx1), zy0], fill="#c9a227", width=2)
+    d.line([xx, zy1, min(xx + step, zx1), zy1], fill="#c9a227", width=2)
+for yy in range(int(zy0), int(zy1), step * 2):
+    d.line([zx0, yy, zx0, min(yy + step, zy1)], fill="#c9a227", width=2)
+    d.line([zx1, yy, zx1, min(yy + step, zy1)], fill="#c9a227", width=2)
 # --- plytka ---
 d.rectangle([X(0), Y(0), X(W), Y(H)], outline="#111", width=3)
 
@@ -27,7 +35,7 @@ d.rectangle([X(0), Y(0), X(W), Y(H)], outline="#111", width=3)
 segs = re.findall(r'\(segment \(start ([\d.\-]+) ([\d.\-]+)\) \(end ([\d.\-]+) ([\d.\-]+)\) \(width ([\d.]+)\) \(layer "B\.Cu"\) \(net (\d+)\)\)', s)
 for x1, y1, x2, y2, w, n in segs:
     x1, y1, x2, y2, w = map(float, (x1, y1, x2, y2, w))
-    d.line([X(x1), Y(y1), X(x2), Y(y2)], fill="#ffe9b8", width=int((w + 0.7) * SC))
+    d.line([X(x1), Y(y1), X(x2), Y(y2)], fill="#9fb6f5", width=int((w + 0.5) * SC))
 for x1, y1, x2, y2, w, n in segs:
     x1, y1, x2, y2, w = map(float, (x1, y1, x2, y2, w))
     d.line([X(x1), Y(y1), X(x2), Y(y2)], fill="#1f4fd8", width=int(w * SC))
@@ -49,8 +57,7 @@ for i in range(len(fps) - 1):
         px = fx + float(px); py = fy + float(py)
         r = float(sx) / 2.0
         if kind == "np_thru_hole":
-            d.ellipse([X(px - r), Y(py - r), X(px + r), Y(py + r)], fill="#dddddd", outline="#444", width=2)
-            d.ellipse([X(px - float(dr) / 2), Y(py - float(dr) / 2), X(px + float(dr) / 2), Y(py + float(dr) / 2)], fill="#f7f7f7")
+            d.ellipse([X(px - r), Y(py - r), X(px + r), Y(py + r)], fill="#ffffff", outline="#444", width=3)
         else:
             d.ellipse([X(px - r), Y(py - r), X(px + r), Y(py + r)], fill="#c9a227", outline="#5a4400", width=2)
             d.ellipse([X(px - float(dr) / 2), Y(py - float(dr) / 2), X(px + float(dr) / 2), Y(py + float(dr) / 2)], fill="#202020")
