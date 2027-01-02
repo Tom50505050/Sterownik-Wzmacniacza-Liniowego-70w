@@ -8,7 +8,7 @@ przełącznik pasm (2P4T) · filtry XF-LPF-HF · CAT (G90 COMM 3,5 mm) · RTC DS
 **panel WWW z kafelkami** + OTA po WiFi
 
 **Dwie płytki KiCad 7:** `hf_pa_controller` (81 × 70 mm, 1 warstwa B.Cu) oraz
-`filtry_driver` (50 × 45 mm, 4 × BC547 — sterowanie przekaźnikami filtrów LPF).
+`filtry_driver` (56 × 58 mm, 4 × BC547 — sterowanie przekaźnikami filtrów LPF).
 
 ---
 
@@ -107,7 +107,7 @@ Schemat (`kicad/filtry_driver/filtry_driver.kicad_sch`) — masa przez symbole
 
 ![schemat filtry_driver](docs/filtry_driver_sch.png)
 
-- **50 × 45 mm**, 1 warstwa miedzi (**B.Cu**), 4 × **BC547** + 4 × 1 kΩ
+- **56 × 58 mm**, 1 warstwa miedzi (**B.Cu**), 4 × **BC547** + 4 × 1 kΩ
 - wejście 5-pin (F0, F1, F2, F3, GND) z ESP32, wyjście 5-pin do złącza XF-LPF-HF
 - cewki przekaźników +12 V (z 13,8 V), emiter BC547 do masy → GPIO **HIGH** = przekaźnik ON
 - po co: płytka XF-LPF-HF ściąga cewkę do masy (pin J4), a GPIO 3,3 V nie wystarcza
@@ -161,7 +161,7 @@ Cewki przekaźników +12 V (z 13,8 V), GND wspólna z ESP32.
 Płytka XF-LPF-HF ściąga cewkę do masy (pin J4), więc GPIO nie może sterować jej
 wprost (3,3 V w stanie HIGH zostawia na cewce 8,7 V — przekaźnik nie puszcza).
 Do tego jest pomocnicza płytka **`kicad/filtry_driver`**: 4× BC547 (E→GND,
-B←1 kΩ←GPIO, C→pin J4), 50 × 45 mm, jedna strona miedzi. GPIO **HIGH** =
+B←1 kΩ←GPIO, C→pin J4), 56 × 58 mm, jedna strona miedzi. GPIO **HIGH** =
 przekaźnik ON → `FILTER_ACTIVE_LOW 0`.
 
 ---

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Generator: filtry_driver (4x BC547) - KiCad 7 PCB, wersja kompaktowa 50 x 45 mm."""
+"""Generator: filtry_driver (4x BC547) - KiCad 7 PCB, 56 x 58 mm, wieksze odstepy pol lutowniczych."""
 import math, sys
 
 OUT = "/workspace/gh/repo/kicad/filtry_driver/filtry_driver.kicad_pcb"
 
-W, H = 50.0, 45.0
+W, H = 56.0, 58.0
 NETS = ["", "F0", "F1", "F2", "F3", "B0", "B1", "B2", "B3",
         "OUT0", "OUT1", "OUT2", "OUT3", "GND"]
 NID = {n: i for i, n in enumerate(NETS)}
-ROWS = [18.5, 25.5, 32.5, 39.5]          # wiersze kanalow (7 mm)
+ROWS = [20.0, 29.0, 38.0, 47.0]          # wiersze kanalow (9 mm)
 BAND = ["80 m", "40 m", "20/17 m", "15/10 m"]
 
 HDR = (4.0, 9.0)          # J1 (lewy gorny) i srodek wiersza pinow
-HDR2 = (47.0, 9.0)        # J2 (prawy gorny)
+HDR2 = (W - 3.0, 9.0)     # J2 (prawy gorny)
 PIN_Y = [HDR[1] - 5.08 + i * 2.54 for i in range(5)]   # 3.92 .. 14.08
-RX, QX = 15.0, 26.0
-FAN_X = [8.8, 8.0, 7.2, 6.4]              # piony fan-outu GPIO (F0..F3)
-COL_X = [37.0, 38.8, 40.6, 42.4]          # piony fan-inu kolektorow
+RX, QX = 17.0, 29.0
+FAN_X = [9.5, 8.4, 7.3, 6.2]              # piony fan-outu GPIO (F0..F3), 1.1 mm odstepu
+COL_X = [41.0, 43.0, 45.0, 47.0]          # piony fan-inu kolektorow, 2 mm odstepu
 COL_Y_OFF = 2.54                          # kolektor wyprowadzony w dol o 2.54
 
 pads = []
@@ -31,9 +31,9 @@ def fp_header(ref, val, x, y, nets):
     for i, n in enumerate(nets):
         py = (i - 2) * 2.54
         shp = "rect" if i == 0 else "circle"
-        s.append('    (pad "%d" thru_hole %s (at 0.000 %.3f) (size 2.20 2.20) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))'
+        s.append('    (pad "%d" thru_hole %s (at 0.000 %.3f) (size 1.90 1.90) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))'
                  % (i + 1, shp, py, NID[n], n))
-        pads.append((ref, str(i + 1), x, y + py, 1.1, n))
+        pads.append((ref, str(i + 1), x, y + py, 0.95, n))
     s += ['    (model "${KICAD7_3DMODEL_DIR}/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.w3d"',
           '      (offset (xyz 0 -5.08 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 180))',
           '    )', '  )']
@@ -45,13 +45,13 @@ def fp_res(ref, val, x, y, n1, n2):
          '    (attr through_hole)',
          '    (fp_text reference "%s" (at 0.000 -2.600) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))' % ref,
          '    (fp_text value "%s" (at 0.000 2.600) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))' % val,
-         '    (pad "1" thru_hole circle (at -5.000 0.000) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[n1], n1),
-         '    (pad "2" thru_hole circle (at 5.000 0.000) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[n2], n2),
+         '    (pad "1" thru_hole circle (at -5.000 0.000) (size 1.80 1.80) (drill 0.90) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[n1], n1),
+         '    (pad "2" thru_hole circle (at 5.000 0.000) (size 1.80 1.80) (drill 0.90) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[n2], n2),
          '    (model "${KICAD7_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.w3d"',
          '      (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 90))',
          '    )', '  )']
-    pads.append((ref, "1", x - 5, y, 1.0, n1))
-    pads.append((ref, "2", x + 5, y, 1.0, n2))
+    pads.append((ref, "1", x - 5, y, 0.9, n1))
+    pads.append((ref, "2", x + 5, y, 0.9, n2))
     return "\n".join(s)
 
 
@@ -60,15 +60,15 @@ def fp_bc547(ref, x, y, nC, nB, nE):
          '    (attr through_hole)',
          '    (fp_text reference "%s" (at 3.200 -2.200) (layer "F.SilkS") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))' % ref,
          '    (fp_text value "BC547" (at 0.000 4.300) (layer "F.Fab") (effects (font (size 0.85 0.85) (thickness 0.15)) hide))',
-         '    (pad "1" thru_hole circle (at 0.000 2.540) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nC], nC),
-         '    (pad "2" thru_hole circle (at 0.000 0.000) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nB], nB),
-         '    (pad "3" thru_hole circle (at 0.000 -2.540) (size 2.00 2.00) (drill 1.00) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nE], nE),
+         '    (pad "1" thru_hole circle (at 0.000 2.540) (size 1.80 1.80) (drill 0.90) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nC], nC),
+         '    (pad "2" thru_hole circle (at 0.000 0.000) (size 1.80 1.80) (drill 0.90) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nB], nB),
+         '    (pad "3" thru_hole circle (at 0.000 -2.540) (size 1.80 1.80) (drill 0.90) (layers "*.Cu" "*.Mask") (net %d "%s"))' % (NID[nE], nE),
          '    (model "${KICAD7_3DMODEL_DIR}/Package_TO_SOT_THT.3dshapes/TO-92_Inline.w3d"',
          '      (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 90))',
          '    )', '  )']
-    pads.append((ref, "1", x, y + 2.54, 1.0, nC))
-    pads.append((ref, "2", x, y, 1.0, nB))
-    pads.append((ref, "3", x, y - 2.54, 1.0, nE))
+    pads.append((ref, "1", x, y + 2.54, 0.9, nC))
+    pads.append((ref, "2", x, y, 0.9, nB))
+    pads.append((ref, "3", x, y - 2.54, 0.9, nE))
     return "\n".join(s)
 
 
@@ -102,10 +102,10 @@ for k in range(4):
 # ---------------- GND: drzewo sciezek (1 warstwa) ----------------
 # pion miedzy rezystorami (x=15) zbiera wszystkie emitery, szyna dolna laczy
 # J1.5 (lewa krawedz) i J2.5 (prawa krawedz).
-GND_X   = 15.0
-GND_BUS = 43.60
+GND_X   = RX
+GND_BUS = 52.50
 GND_L   = 1.00
-GND_R   = 48.80
+GND_R   = W - 1.00
 seg(HDR[0], PIN_Y[4], GND_L, PIN_Y[4], "GND", 0.6)      # J1.5 -> w lewo
 seg(GND_L, PIN_Y[4], GND_L, GND_BUS, "GND", 0.6)        # lewa krawedz w dol
 seg(GND_L, GND_BUS, GND_R, GND_BUS, "GND", 0.6)         # szyna dolna
@@ -121,8 +121,8 @@ FP = [fp_header("J1", "IN_GPIO", HDR[0], HDR[1], ["F0", "F1", "F2", "F3", "GND"]
 for k, y in enumerate(ROWS):
     FP.append(fp_res("R%d" % (k + 1), "1k", RX, y, "F%d" % k, "B%d" % k))
     FP.append(fp_bc547("Q%d" % (k + 1), QX, y, "OUT%d" % k, "B%d" % k, "GND"))
-FP.append(fp_hole("H1", 3.0, 41.5))
-FP.append(fp_hole("H2", 45.0, 41.5))
+FP.append(fp_hole("H1", 3.0, H - 3.0))
+FP.append(fp_hole("H2", W - 3.0, H - 3.0))
 
 # ---------------- sprawdzenie zderzen ----------------
 def d_ps(px, py, x1, y1, x2, y2):
@@ -190,21 +190,21 @@ def gr_text(t, x, y, size=0.9, thick=0.16, layer="F.SilkS", just="left"):
 
 
 gr_text("DRIVER FILTROW XF-LPF-HF - 4x BC547", W / 2, 1.9, 0.95, 0.17, just=None)
-gr_text("SP9TNV", 8.0, 43.2, 0.8, 0.14)
-gr_text("J1 IN", 0.8, 16.6, 0.85, 0.15)
-gr_text("J2 OUT", 37.0, 16.6, 0.85, 0.15)
+gr_text("SP9TNV", 8.0, H - 1.8, 0.8, 0.14)
+gr_text("J1 IN", 0.8, 17.6, 0.85, 0.15)
+gr_text("J2 OUT", HDR2[0] - 10.0, 17.6, 0.85, 0.15)
 for k, py in enumerate(PIN_Y[:4]):
     gr_text("F%d" % k, 1.0, py, 0.7, 0.13)
     gr_text("F%d" % k, HDR2[0] - 3.4, py, 0.75, 0.14)
 gr_text("GND", 1.0, PIN_Y[4], 0.7, 0.13)
 gr_text("GND", HDR2[0] - 3.4, PIN_Y[4], 0.75, 0.14)
 for k, y in enumerate(ROWS):
-    gr_text("R%d 1k" % (k + 1), 11.4, y - 1.8, 0.8, 0.14)
-    gr_text("Q%d BC547" % (k + 1), 28.0, y - 1.8, 0.8, 0.14)
-    gr_text("F%d %s" % (k, BAND[k]), 28.0, y + 1.4, 0.8, 0.14)
-    gr_text("E", 24.4, y - 2.54, 0.7, 0.13)
-    gr_text("B", 24.4, y, 0.7, 0.13)
-    gr_text("C", 24.4, y + 2.54, 0.7, 0.13)
+    gr_text("R%d 1k" % (k + 1), RX - 3.6, y - 1.8, 0.8, 0.14)
+    gr_text("Q%d BC547" % (k + 1), QX + 2.0, y - 1.8, 0.8, 0.14)
+    gr_text("F%d %s" % (k, BAND[k]), QX + 2.0, y + 1.4, 0.8, 0.14)
+    gr_text("E", QX - 1.6, y - 2.54, 0.7, 0.13)
+    gr_text("B", QX - 1.6, y, 0.7, 0.13)
+    gr_text("C", QX - 1.6, y + 2.54, 0.7, 0.13)
 
 L.append('  (gr_rect (start 0 0) (end %.1f %.1f) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))' % (W, H))
 L.append(')')
