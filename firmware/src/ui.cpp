@@ -546,13 +546,14 @@ void ui_setContrast(uint8_t pct) {
 /* nakladka: 1 jasnosc, 2 kontrast, 3 godzina, 4 minuta, 5 dzien,
  * 6 miesiac, 7 rok, 8 format, 9 wifi */
 /* wskaznik temperatury: luk 270 st. (45..315 st. wg TFT_eSPI: 0 = godz. 6) */
-static uint16_t tempColor(float t, bool ok) {
+static uint16_t tempColor(float t, bool ok, int warnC, int alarmC) {
     if (!ok) return C_MUTED;
-    return (t >= 60.0f) ? C_RED : (t >= 45.0f ? C_AMBER : C_GREEN);
+    return (t >= (float)alarmC) ? C_RED : (t >= (float)warnC ? C_AMBER : C_GREEN);
 }
 
-static void drawTempGauge(int cx, int cy, int r, int ir, float tempC, bool ok) {
-    uint16_t col = tempColor(tempC, ok);
+static void drawTempGauge(int cx, int cy, int r, int ir, float tempC, bool ok,
+                          int warnC, int alarmC) {
+    uint16_t col = tempColor(tempC, ok, warnC, alarmC);
     tft.drawSmoothArc(cx, cy, r, ir, 45, 315, C_TRACK, C_PANEL);
     if (ok) {
         float fr = tempC / 80.0f;                   /* skala 0..80 C */
@@ -580,7 +581,7 @@ static void drawTempGauge(int cx, int cy, int r, int ir, float tempC, bool ok) {
 void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
                  uint8_t hh, uint8_t mm, uint8_t dd, uint8_t mo, uint16_t yy,
                  bool twelveHour, const char* wifi,
-                 float tempC, bool tempOk) {
+                 float tempC, bool tempOk, float radC, bool radOk) {
     char vb[9][26];
 
     /* tlo: gradient granatu (jak okno INFORMACJE) */
@@ -650,19 +651,26 @@ void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
         }
     }
 
-    /* ---- prawa karta: wskaznik temperatury (luk) ---- */
+    /* ---- prawa karta: wskaznik temperatury (luk) ----
+     * Priorytet: RADIATOR (NTC, NTC_ENABLE), a bez NTC - wnetrze (DS3231). */
+    bool  useRad = radOk;
+    float tVal   = useRad ? radC : tempC;
+    bool  tOk    = useRad ? true : tempOk;
+    int   tWarn  = useRad ? NTC_T_WARN  : CLOCK_T_WARN;
+    int   tAlarm = useRad ? NTC_T_ALARM : CLOCK_T_ALARM;
     tft.fillRoundRect(338, 48, 130, 178, 14, C_PANEL);
     tft.drawRoundRect(338, 48, 130, 178, 14, C_EDGE);
     tft.setTextFont(2);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_MUTED, C_PANEL);
-    tft.drawString("TEMP. WNETRZA", 403, 62);
-    drawTempGauge(403, 128, 50, 38, tempC, tempOk);
+    tft.drawString(useRad ? "TEMP. RADIATORA" : "TEMP. WNETRZA", 403, 62);
+    drawTempGauge(403, 128, 50, 38, tVal, tOk, tWarn, tAlarm);
 
     /* chip stanu pod lukiem */
-    uint16_t tcol = tempColor(tempC, tempOk);
-    const char *tst = !tempOk ? "BRAK CZUJNIKA"
-                    : (tempC >= 60.0f ? "GORACO" : (tempC >= 45.0f ? "CIEPLO" : "OK"));
+    uint16_t tcol = tempColor(tVal, tOk, tWarn, tAlarm);
+    const char *tst = !tOk ? "BRAK CZUJNIKA"
+                    : (tVal >= (float)tAlarm ? "GORACO"
+                    : (tVal >= (float)tWarn ? "CIEPLO" : "OK"));
     tft.setTextFont(2);
     int sw = tft.textWidth(tst) + 24;
     uint16_t cb = (tcol == C_MUTED) ? C_PANEL2 : tcol;
@@ -826,8 +834,55 @@ void ui_text_edit(const char* title, const char* text, uint8_t pos,
 }
 
 /* ================  okno informacyjne (obrot enkodera)  ================== */
-/* Nowoczesna karta: gradient, karta temperatury z paskiem, 4 kafle, chipy.   */
-void ui_info(float tempC, bool tempOk, uint32_t upSec) {
+/* Karta temperatury 224 x 94: etykieta, duza wartosc, chip stanu, pasek 0..80 C. */
+static void drawTempCard(int x0, int y0, int w, const char* label,
+                         float t, bool ok, int warnC, int alarmC) {
+    const int h = 94;
+    uint16_t tc = !ok ? C_MUTED : (t >= (float)alarmC ? C_RED
+                                : (t >= (float)warnC ? C_AMBER : C_GREEN));
+    const char *st = !ok ? "BRAK" : (t >= (float)alarmC ? "GORĄCO"
+                   : (t >= (float)warnC ? "CIEPŁO" : "OK"));
+    tft.fillRoundRect(x0, y0, w, h, 14, C_PANEL);
+    tft.drawRoundRect(x0, y0, w, h, 14, C_EDGE);
+    tft.fillRoundRect(x0 + 14, y0 + 7, 4, 16, 2, tc);
+    tft.setTextFont(2);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(C_MUTED, C_PANEL);
+    tft.drawString(label, x0 + 26, y0 + 15);
+
+    char b[16];
+    if (ok) snprintf(b, sizeof(b), "%.1f", (double)t);
+    else    snprintf(b, sizeof(b), "--");
+    for (char *q = b; *q; ++q) if (*q == '.') *q = ',';
+    tft.setFreeFont(&FreeSansBold18pt7b);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(tc, C_PANEL);
+    tft.drawString(b, x0 + 16, y0 + 48);
+    int tw = tft.textWidth(b);
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.drawString("°C", x0 + 16 + tw + 6, y0 + 58);
+    tft.setFreeFont(NULL);
+    fontBase();
+
+    int sw = tft.textWidth(st) + 18;
+    uint16_t cb = ok ? tc : C_PANEL2;
+    tft.fillRoundRect(x0 + w - 12 - sw, y0 + 6, sw, 20, 10, cb);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(ok ? C_DARKTX : C_MUTED, cb);
+    tft.drawString(st, x0 + w - 12 - sw / 2, y0 + 16);
+
+    int bx = x0 + 16, bw = w - 32;
+    tft.fillRoundRect(bx, y0 + 76, bw, 10, 5, C_TRACK);
+    if (ok) {
+        float fr = t / 80.0f;
+        if (fr < 0.0f) fr = 0.0f;
+        if (fr > 1.0f) fr = 1.0f;
+        int fw = (int)((float)bw * fr);
+        if (fw >= 6) tft.fillRoundRect(bx, y0 + 76, fw, 10, 5, tc);
+    }
+}
+
+void ui_info(float tempC, bool tempOk, float radC, bool radOk, uint32_t upSec) {
     char b[32];
 
     /* tlo: delikatny gradient granatu */
@@ -854,50 +909,12 @@ void ui_info(float tempC, bool tempOk, uint32_t upSec) {
     tft.drawString(DRIVE_HINT_TXT, 410, 23);
     tft.drawFastHLine(12, 42, 456, C_EDGE);
 
-    /* ---- karta temperatury (hero) ---- */
-    uint16_t tcol = !tempOk ? C_MUTED
-                  : (tempC >= 60.0f ? C_RED : (tempC >= 45.0f ? C_AMBER : C_GREEN));
-    const char *tst = !tempOk ? "BRAK CZUJNIKA"
-                    : (tempC >= 60.0f ? "GORĄCO" : (tempC >= 45.0f ? "CIEPŁO" : "OK"));
-    tft.fillRoundRect(12, 48, 456, 94, 14, C_PANEL);
-    tft.drawRoundRect(12, 48, 456, 94, 14, C_EDGE);
-    tft.fillRoundRect(26, 55, 4, 16, 2, tcol);          /* pionowy akcent */
-    tft.setTextFont(2);
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(C_MUTED, C_PANEL);
-    tft.drawString("TEMP. WNĘTRZA", 38, 63);
-    if (tempOk) snprintf(b, sizeof(b), "%.1f", (double)tempC);
-    else        snprintf(b, sizeof(b), "--");
-    for (char *q = b; *q; ++q) if (*q == '.') *q = ',';
-    tft.setFreeFont(&FreeSansBold24pt7b);
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(tcol, C_PANEL);
-    tft.drawString(b, 26, 96);
-    int tw = tft.textWidth(b);
-    tft.setFreeFont(&FreeSansBold12pt7b);
-    tft.drawString("°C", 26 + tw + 8, 108);
-    tft.setFreeFont(NULL);
-    fontBase();
+    /* ---- dwie karty temperatury: wnetrze (DS3231) + radiator (NTC) ---- */
+    drawTempCard(12, 48, 224, "TEMP. WNĘTRZA", tempC, tempOk,
+                 CLOCK_T_WARN, CLOCK_T_ALARM);
+    drawTempCard(244, 48, 224, "RADIATOR", radC, radOk, NTC_T_WARN, NTC_T_ALARM);
 
-    /* chip stanu (OK / CIEPŁO / GORĄCO) */
-    int sw = tft.textWidth(tst) + 24;
-    tft.fillRoundRect(452 - sw, 52, sw, 22, 11, (tcol == C_MUTED) ? C_PANEL2 : tcol);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor((tcol == C_MUTED) ? C_MUTED : C_DARKTX,
-                     (tcol == C_MUTED) ? C_PANEL2 : tcol);
-    tft.drawString(tst, 452 - sw / 2, 63);
-
-    /* pasek 0..80 °C */
-    tft.fillRoundRect(26, 124, 428, 10, 5, C_TRACK);
-    if (tempOk) {
-        float fr = tempC / 80.0f;
-        if (fr < 0.0f) fr = 0.0f;
-        if (fr > 1.0f) fr = 1.0f;
-        int w = (int)(428.0f * fr);
-        if (w >= 6) tft.fillRoundRect(26, 124, w, 10, 5, tcol);
-    }
-
-    /* ---- 4 kafle: wzmacniacz / wersja / autor / system ---- */
+/* ---- 4 kafle: wzmacniacz / wersja / autor / system ---- */
     static const char* const CL[4] = { "WZMACNIACZ", "WERSJA", "AUTOR", "SYSTEM" };
     char cv[4][30];
     snprintf(cv[0], sizeof(cv[0]), "70 W SSB/CW");

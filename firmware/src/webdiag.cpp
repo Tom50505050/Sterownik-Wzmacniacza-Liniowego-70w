@@ -23,11 +23,14 @@ static bool      s_wdBegun = false;
 static uint32_t  s_hits = 0;
 static float     s_tempC = 0.0f;
 static bool      s_tempOk = false;
+static float     s_hsC = 0.0f;              /* radiator (NTC) */
+static bool      s_hsOk = false;
 static bool      s_otaWwwOk = false;
 
 uint32_t wd_hits() { return s_hits; }
 
-void wd_setTemp(float t, bool ok) { s_tempC = t; s_tempOk = ok; }
+void wd_setTemp(float t, bool ok)  { s_tempC = t; s_tempOk = ok; }
+void wd_setTemp2(float t, bool ok) { s_hsC = t;   s_hsOk = ok; }
 
 static char s_log[WEB_LOG_LINES][WEB_LOG_LEN];
 static int  s_logHead  = 0;
@@ -79,6 +82,9 @@ h1 em{display:block;font-style:normal;font-size:11.5px;letter-spacing:.12em;text
 .big{font-size:34px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
 .big small{font-size:15px;font-weight:600;color:var(--mut);margin-left:4px}
 .big.sm{font-size:25px}
+.trow{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.tl{font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.tl small{font-size:10.5px;color:#5b7691;letter-spacing:.06em}
 .sub{font-size:12.5px;color:var(--mut);margin-top:6px}
 .row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:14px;border-bottom:1px solid rgba(29,60,88,.55)}
 .row:last-child{border-bottom:0}
@@ -115,10 +121,14 @@ pre#log{scrollbar-width:thin;scrollbar-color:#21465f #081220;margin:0;font:12.5p
 
 <div class=grid>
  <div class=card>
-  <h2>Temperatura</h2>
-  <div class=big><span id=t_num style="color:var(--mut)">--</span><small>&deg;C</small></div>
+  <h2>Temperatury</h2>
+  <div class=trow><div class=tl>Radiator <small>NTC</small></div>
+   <div class="big sm"><span id=h_num style="color:var(--mut)">--</span><small>&deg;C</small></div></div>
+  <div class=bar><i id=h_bar></i></div>
+  <div class=trow style="margin-top:14px"><div class=tl>Wnętrze <small>DS3231</small></div>
+   <div class="big sm"><span id=t_num style="color:var(--mut)">--</span><small>&deg;C</small></div></div>
   <div class=bar><i id=t_bar></i></div>
-  <div class=sub id=t_sub>wnętrze obudowy &middot; czujnik DS3231</div>
+  <div class=sub id=t_sub>progi: radiator 65/80 °C &middot; wnętrze 45/60 °C</div>
  </div>
 
  <div class=card>
@@ -193,6 +203,14 @@ var S={inv:0},FL=['F0 80m','F1 40m','F2 20/17m','F3 15/10m'];
 function $(i){return document.getElementById(i)}
 function cmd(a){fetch('/cmd?action='+a).then(function(){poll()})}
 function toggleInv(){cmd('filtinv&v='+(S.inv?0:1))}
+function tv(k,bar,t,ok,warn,alarm,span){
+ var n=$(k+'_num'),b=$(bar);
+ if(!ok){n.textContent='--';n.style.color='var(--mut)';b.style.width='0';return;}
+ n.textContent=t.toFixed(1).replace('.',',');
+ var c=(t>=alarm)?'var(--bad)':((t>=warn)?'var(--warn)':'var(--ok)');
+ n.style.color=c;
+ b.style.width=Math.max(0,Math.min(100,t/span*100))+'%';b.style.background=c;
+}
 function fmtUp(s){var h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+' h ':'')+m+' min'}
 function poll(){
  fetch('/status').then(function(r){return r.json()}).then(function(s){
@@ -201,13 +219,8 @@ function poll(){
   $('s_ip').textContent=s.ip||'--';
   $('s_ssid').textContent=s.ssid||'--';
   $('s_up').textContent=fmtUp(s.up);
-  var n=$('t_num');
-  if(s.tok){n.textContent=s.t.toFixed(1).replace('.',',');
-   var c=(s.t>=60)?'var(--bad)':((s.t>=45)?'var(--warn)':'var(--ok)');
-   n.style.color=c;
-   var b=$('t_bar');b.style.width=Math.max(0,Math.min(100,s.t/80*100))+'%';b.style.background=c;
-   $('t_sub').textContent='wnętrze obudowy · '+(s.t>=60?'gorąco':(s.t>=45?'ciepło':'ok'));}
-  else{n.textContent='--';n.style.color='var(--mut)';$('t_sub').textContent='brak czujnika';}
+  tv('t','t_bar',s.t,s.tok,45,60,80);
+  tv('h','h_bar',s.hs,s.hsok,65,80,100);
   if(s.filt>=0){$('f_val').textContent=FL[s.filt];$('f_sub').textContent=s.fhold?'HOLD z panelu — kliknij AUTO':'wg pasma';}
   else{$('f_val').textContent='OFF';$('f_sub').textContent=s.fhold?'OFF z panelu — kliknij AUTO':'--';}
   $('f_sub').style.color=s.fhold?'var(--warn)':'var(--mut)';
@@ -471,6 +484,8 @@ void wd_begin() {
                  + ",\"inv\":" + String(filter_activeLow() ? 1 : 0)
                  + ",\"t\":" + String(s_tempC, 1)
                  + ",\"tok\":" + String(s_tempOk ? 1 : 0)
+                 + ",\"hs\":" + String(s_hsC, 1)
+                 + ",\"hsok\":" + String(s_hsOk ? 1 : 0)
                  + ",\"band\":\"" + String((tb >= 0 && tb < NUM_BANDS) ? BANDS[tb].name : "-") + "\"}";
         s_srv.send(200, "application/json", j);
     });

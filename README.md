@@ -57,13 +57,18 @@ filtr LPF, system, konfiguracja WiFi, testy, logika filtrów, log:
   0 = 80 m, 1 = 40 m, 2 = 20/17 m, 3 = 15/10 m
 - **filtry XF-LPF-HF** – jedna linia GPIO na przekaźnik (F0 = GPIO21, F1 = GPIO22,
   F2 = GPIO14, F3 = GPIO13), `FILTER_ACTIVE_LOW 0` (HIGH = przekaźnik ON, driver BC547)
-- **okno INFORMACJE** po obrocie enkodera: wzmacniacz, wersja fw/hw, autor, temperatura,
-  IP/uptime — pełny ekran, gradient, karta temperatury z paskiem, 4 kafle, chipy
+- **okno INFORMACJE** po obrocie enkodera: wzmacniacz, wersja fw/hw, autor,
+  **temperatury (wnętrze DS3231 + radiator NTC)**, IP/uptime — pełny ekran,
+  gradient, dwie karty temperatury z paskiem, 4 kafle, chipy
 - **ustawienia** (przytrzymanie enkodera): jasność, kontrast, czas, data, format 12/24 h,
   WiFi — plus **łukowy wskaźnik temperatury** (łuk 270°, skala 0–80 °C, kolory:
   zielony < 45 °C, bursztyn 45–60 °C, czerwony ≥ 60 °C)
-- **temperatura** z wewnętrznego czujnika DS3231 (rej. 0x11/0x12, 0,25 °C), awaryjnie
-  z czujnika ESP32
+- **temperatura wnętrza** z DS3231 (rej. 0x11/0x12, 0,25 °C), awaryjnie z czujnika ESP32
+- **temperatura RADIATORA** — termistor **NTC 10 kΩ (B 3950)** na **GPIO36 (pad P3,
+  ADC1_CH0)**: dzielnik 3V3 → 10 kΩ → GPIO36 → NTC → GND + 100 nF; przeliczenie
+  równaniem beta, wygładzanie EMA, progi 65 °C (ciepło) / 80 °C (gorąco);
+  brak NTC → łuk w USTAWIENIACH pokazuje temperaturę wnętrza
+- **okno INFORMACJE**: dwie karty — `TEMP. WNĘTRZA` i `RADIATOR`
 - **AUTO / MANUAL** (klik enkodera + obrót): AUTO śledzi pasmo z CAT (G90) lub licznika RF,
   MANUAL słucha przełącznika 4-poz.
 - **CAT**: G90 COMM 3,5 mm, 19200 8N1 TTL 3,3 V (TX = GPIO17, RX = GPIO15)
@@ -95,6 +100,12 @@ filtr LPF, system, konfiguracja WiFi, testy, logika filtrów, log:
 ### 2. `filtry_driver` — driver przekaźników LPF
 
 ![filtry_driver](docs/filtry_driver_pcb.png)
+
+Schemat (`kicad/filtry_driver/filtry_driver.kicad_sch`) — masa przez symbole
+`power:GND` (J1.5, J2.5 i 4× emiter BC547), bazy jako etykiety `B0..B3`
+(zgodne z nazwami sieci na PCB):
+
+![schemat filtry_driver](docs/filtry_driver_sch.png)
 
 - **50 × 45 mm**, 1 warstwa miedzi (**B.Cu**), 4 × **BC547** + 4 × 1 kΩ
 - wejście 5-pin (F0, F1, F2, F3, GND) z ESP32, wyjście 5-pin do złącza XF-LPF-HF

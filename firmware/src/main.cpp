@@ -14,6 +14,7 @@
 #include "net.h"
 #include "rtc.h"
 #include "webdiag.h"
+#include "ntc.h"
 
 /* =======================  stan globalny  ============================== */
 static UiState   st;
@@ -244,18 +245,21 @@ static void settingsSave() {
 }
 
 static bool infoTemp(float *t);          /* zdefiniowane nizej (okno INFORMACJE) */
+static bool radTemp(float *t);           /* radiator: termistor NTC (ADC1)       */
 
 static void settingsShow() {
-    float tc = 0.0f;
+    float tc = 0.0f, rc = 0.0f;
     bool  tok = infoTemp(&tc);
+    bool  rok = radTemp(&rc);
 #if CLOCK_ENABLE
     uint32_t c = clockNow();
     ui_settings(s_menu, s_bright, s_contrast,
                 (uint8_t)(c / 3600u), (uint8_t)((c / 60u) % 60u),
-                s_dateD, s_dateM, s_dateY, s_clock12h, net_status(), tc, tok);
+                s_dateD, s_dateM, s_dateY, s_clock12h, net_status(), tc, tok,
+                rc, rok);
 #else
     ui_settings(s_menu, s_bright, s_contrast, 0, 0, 1, 1, 2024, false,
-                net_status(), tc, tok);
+                net_status(), tc, tok, rc, rok);
 #endif
 }
 
@@ -282,6 +286,15 @@ static bool infoTemp(float *t) {
     return false;
 }
 
+static bool radTemp(float *t) {              /* radiator: termistor NTC (ADC1) */
+#if NTC_ENABLE
+    return ntc_read(t);
+#else
+    (void)t;
+    return false;
+#endif
+}
+
 static void infoClose() {
     s_infoUntil = 0;
     s_infoKey[0] = 0;
@@ -289,16 +302,18 @@ static void infoClose() {
 }
 
 static void infoRefresh(bool force) {        /* odrysuj tylko gdy dane sie zmienily */
-    float t = 0.0f;
+    float t = 0.0f, r = 0.0f;
     bool ok = infoTemp(&t);
+    bool rok = radTemp(&r);
     uint32_t up = millis() / 1000UL;
-    char key[48];
-    snprintf(key, sizeof(key), "%d|%lu|%s",
-             ok ? (int)(t * 2.0f + (t < 0 ? -0.5f : 0.5f)) : -999,
+    char key[64];
+    snprintf(key, sizeof(key), "%d|%d|%lu|%s",
+             ok  ? (int)(t * 2.0f + (t < 0 ? -0.5f : 0.5f)) : -999,
+             rok ? (int)(r * 2.0f + (r < 0 ? -0.5f : 0.5f)) : -999,
              (unsigned long)(up / 60UL), net_ip());
     if (!force && strcmp(key, s_infoKey) == 0) return;
     strlcpy(s_infoKey, key, sizeof(s_infoKey));
-    ui_info(t, ok, up);
+    ui_info(t, ok, r, rok, up);
 }
 
 static void infoOpen() {
@@ -655,6 +670,7 @@ void setup() {
     s_lastStable = rotarySwitch.readPos();
 #endif
 
+    ntc_begin();                     /* termistor NTC radiatora (ADC1) */
     applyBandSelect(0, (BAND_SWITCH == 0) && g_autoMode);  /* start: 80 m */
     wd_log("ready (uart115200, ip=%s)", net_ip());
 #if SERIAL_DEBUG
@@ -1009,14 +1025,23 @@ void loop() {
     }
 #endif
 
-    /* ----  temperatura do WWW (kafelek) ---- */
+    /* ----  temperatura do WWW (kafelki) + log kalibracyjny ---- */
     {
         static uint32_t ttemp = 0;
+        static uint32_t tlog  = 0;
         if (millis() - ttemp > 2000) {
             ttemp = millis();
-            float tc = 0.0f;
-            bool  ok = infoTemp(&tc);
+            float tc = 0.0f, rc = 0.0f;
+            bool  ok  = infoTemp(&tc);
+            bool  rok = radTemp(&rc);
             wd_setTemp(tc, ok);
+            wd_setTemp2(rc, rok);
+            if (millis() - tlog > 60000UL) {      /* raz na minute: kalibracja NTC */
+                tlog = millis();
+                wd_log("TEMP: wnetrze=%.1f C  radiator=%.1f C (NTC=%.0f ohm)",
+                       ok ? (double)tc : -99.0, rok ? (double)rc : -99.0,
+                       (double)ntc_lastOhm());
+            }
         }
     }
 

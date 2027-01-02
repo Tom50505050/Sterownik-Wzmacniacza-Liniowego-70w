@@ -1,8 +1,8 @@
 # Driver filtrow XF-LPF-HF — 4× BC547
 
 Płytka pomocnicza do sterownika 70 W SP9TNV: 4 tranzystory NPN (BC547) sterujące
-cewkami przekaźników 12 V na płytce filtra XF-LPF-HF (J4). Jedna strona miedzi (B.Cu)
-— strefę GND wypełnij w KiCad (klawisz **B**).
+cewkami przekaźników 12 V na płytce filtra XF-LPF-HF (J4). Jedna strona miedzi (B.Cu),
+na całej powierzchni strefa **GND** (net 13).
 
 ## Złącza
 | złącze | pin | sygnał |
@@ -21,6 +21,11 @@ GPIO → R 1 kΩ → baza BC547; emiter → GND; kolektor → pin J4 (płytka ś
 - GPIO **HIGH** = przekaźnik ON → firmware `FILTER_ACTIVE_LOW 0`.
 - J3 płytki filtra: +12 V z linii 13,8 V (7812 / buck). Masy wspólne.
 - BC547 (TO-92, płaską stroną do siebie, nóżki w dół): C – B – E.
+
+## Schemat — masa i sieci
+- masa: **symbole `power:GND`** (J1.5, J2.5 oraz 4× emiter BC547) — jedna sieć GND,
+- bazy: etykiety **B0..B3** (tak samo nazwane na PCB), sygnały `F0..F3` i `OUT0..OUT3`,
+- wszystkie masy wspólne: ESP32 (J1.5), emitery, J2.5 → złącze J4 płytki filtra.
 
 ## Pliki
 - `filtry_driver.kicad_sch` — schemat

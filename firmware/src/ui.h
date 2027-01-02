@@ -27,7 +27,7 @@ void ui_setDate(uint8_t day, uint8_t month, uint16_t year); /* czas + format 12/
 void ui_settings(uint8_t page, uint8_t bright, uint8_t contrast,
                  uint8_t hh, uint8_t mm, uint8_t dd, uint8_t mo, uint16_t yy,
                  bool twelveHour, const char* wifi,
-                 float tempC, bool tempOk);
+                 float tempC, bool tempOk, float radC, bool radOk);
                  /* 1 jasnosc, 2 kontrast, 3 godzina, 4 minuta, 5 dzien, 6 miesiac, 7 rok, 8 format, 9 wifi */
 void ui_wifi_menu(uint8_t sel, const char* ssid, const char* pass,
                   const char* ssid2, const char* pass2,
@@ -36,6 +36,7 @@ void ui_wifi_menu(uint8_t sel, const char* ssid, const char* pass,
 void ui_wifi_scan(uint8_t sel, uint8_t top, int count, bool scanning);
 void ui_text_edit(const char* title, const char* text, uint8_t pos,
                   char cand, bool masked);
-void ui_info(float tempC, bool tempOk, uint32_t upSec); /* okno INFO (obrot enkodera) */
+void ui_info(float tempC, bool tempOk, float radC, bool radOk,
+             uint32_t upSec);       /* okno INFO (obrot enkodera)           */
 void ui_full(const UiState &st);   /* pelne odrysowanie (zmiana pasma/trybu) */
 void ui_fast(const UiState &st);   /* aktualizacja liczb i wskaznikow       */

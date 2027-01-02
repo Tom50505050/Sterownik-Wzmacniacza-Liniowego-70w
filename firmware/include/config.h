@@ -221,6 +221,30 @@
  * Mozna przelaczyc w locie: /cmd?action=filtinv&v=0|1 albo przycisk w WWW. */
 #define FILTER_ACTIVE_LOW 0
 
+/* ---------- czujnik temperatury RADIATORA: termistor NTC (ADC1) --------
+ * Dzielnik: 3V3 --[NTC_SERIES]-- GPIO36 (pad P3, ADC1_CH0) --[NTC]-- GND
+ *   + 100 nF rownolegle do NTC (filtr), przewody skrecic.
+ * Termistor z zasilacza serwerowego: 11,7 kohm przy ~21 C -> R25 = 10 kohm,
+ * B (beta) typowo 3435..3950. Jesli znasz B dokladnie - wpisz; inaczej
+ * zostaw 3950 i skoryguj NTC_TEMP_OFF (przesuniecie w C).
+ * NTC_PIN nie moze kolidowac z PIN_RF_VOX (RF_VOX 1).                     */
+#define NTC_ENABLE       1
+#define NTC_PIN          36        /* pad P3 - wolny (RF_VOX 0)            */
+#define NTC_SERIES       10000.0f  /* rezystor gorny dzielnika [ohm]       */
+#define NTC_R25          10000.0f  /* opor NTC w 25 C [ohm]                */
+#define NTC_BETA         3950.0f   /* wspolczynnik B [K]                   */
+#define NTC_TEMP_OFF     0.0f      /* korekta wskazania [C]                */
+#define NTC_T_WARN       65        /* ostrzezenie na ekranie [C]           */
+#define NTC_T_ALARM      80        /* alarm [C]                            */
+
+/* progi dla temperatury WNETRZA obudowy (DS3231) - kolor na ekranie  */
+#define CLOCK_T_WARN     45
+#define CLOCK_T_ALARM    60
+
+#if NTC_ENABLE && RF_VOX && (NTC_PIN == PIN_RF_VOX)
+#error "NTC_PIN koliduje z PIN_RF_VOX - ustaw inny pin (np. 39 / pad P4)"
+#endif
+
 /* -------------------- Kluczowanie T/R (wzmacniacz miniPA) -------------
  * Schemat HF-miniPA REV:1280401 (2x IRF530N push-pull): wejscie PTT kluczy
  * tranzystor PNP (emiter na +13,8 V), czyli TX = zwarcie PTT do MASY.
