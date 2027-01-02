@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Generator: filtry_driver (4x BC547) - KiCad 7 PCB, 56 x 58 mm, wieksze odstepy pol lutowniczych."""
+"""Generator: filtry_driver (4x BC547) - KiCad 7 PCB, 56 x 38 mm (skrocona o 20 mm od gory)."""
 import math, sys
 
 OUT = "/workspace/gh/repo/kicad/filtry_driver/filtry_driver.kicad_pcb"
 
-W, H = 56.0, 58.0
+W, H = 56.0, 38.0
 NETS = ["", "F0", "F1", "F2", "F3", "B0", "B1", "B2", "B3",
         "OUT0", "OUT1", "OUT2", "OUT3", "GND"]
 NID = {n: i for i, n in enumerate(NETS)}
-ROWS = [20.0, 29.0, 38.0, 47.0]          # wiersze kanalow (9 mm)
+ROWS = [11.0, 18.4, 25.8, 33.2]        # wiersze kanalow (7,4 mm)
 BAND = ["80 m", "40 m", "20/17 m", "15/10 m"]
 
-HDR = (4.0, 9.0)          # J1 (lewy gorny) i srodek wiersza pinow
-HDR2 = (W - 3.0, 9.0)     # J2 (prawy gorny)
-PIN_Y = [HDR[1] - 5.08 + i * 2.54 for i in range(5)]   # 3.92 .. 14.08
+HDR = (4.0, 13.6)         # J1 (lewa krawedz, pionowo) - srodek wiersza pinow
+HDR2 = (W - 4.0, 13.6)    # J2 (prawa krawedz, pionowo)
+PIN_Y = [HDR[1] - 5.08 + i * 2.54 for i in range(5)]   # 8.52 .. 18.68
 RX, QX = 17.0, 29.0
-FAN_X = [9.5, 8.4, 7.3, 6.2]              # piony fan-outu GPIO (F0..F3), 1.1 mm odstepu
-COL_X = [41.0, 43.0, 45.0, 47.0]          # piony fan-inu kolektorow, 2 mm odstepu
+FAN_X = [9.5, 8.4, 7.3, 6.2]              # piony fan-outu GPIO (F0..F3) - glebszy wiersz = dalej w lewo
+COL_X = [43.0, 45.0, 47.0, 49.0]          # piony fan-inu kolektorow (2 mm) - glebszy wiersz = dalej w prawo
 COL_Y_OFF = 2.54                          # kolektor wyprowadzony w dol o 2.54
 
 pads = []
@@ -100,18 +100,18 @@ for k in range(4):
     seg(cx, PIN_Y[k], HDR2[0], PIN_Y[k], "OUT%d" % k)
 
 # ---------------- GND: drzewo sciezek (1 warstwa) ----------------
-# pion miedzy rezystorami (x=15) zbiera wszystkie emitery, szyna dolna laczy
-# J1.5 (lewa krawedz) i J2.5 (prawa krawedz).
-GND_X   = RX
-GND_BUS = 52.50
-GND_L   = 1.00
-GND_R   = W - 1.00
+# Gora: szyna y=6 laczy J1.5 (lewa krawedz) i J2.5 (prawa krawedz);
+# pion miedzy rezystorami (x=GND_X) zbiera emitery Q1..Q4.
+GND_X    = RX
+GND_BUS  = 6.00
+GND_L    = 1.00
+GND_R    = W - 1.00
 seg(HDR[0], PIN_Y[4], GND_L, PIN_Y[4], "GND", 0.6)      # J1.5 -> w lewo
-seg(GND_L, PIN_Y[4], GND_L, GND_BUS, "GND", 0.6)        # lewa krawedz w dol
-seg(GND_L, GND_BUS, GND_R, GND_BUS, "GND", 0.6)         # szyna dolna
-seg(GND_R, GND_BUS, GND_R, PIN_Y[4], "GND", 0.6)        # prawa krawedz w gore
+seg(GND_L, PIN_Y[4], GND_L, GND_BUS, "GND", 0.6)        # lewa krawedz w gore
+seg(GND_L, GND_BUS, GND_R, GND_BUS, "GND", 0.6)         # szyna gorna
+seg(GND_R, GND_BUS, GND_R, PIN_Y[4], "GND", 0.6)        # prawa krawedz w dol
 seg(GND_R, PIN_Y[4], HDR2[0], PIN_Y[4], "GND", 0.6)     # -> J2.5
-seg(GND_X, GND_BUS, GND_X, ROWS[0] - 2.54, "GND", 0.6)  # pion przez emitery
+seg(GND_X, GND_BUS, GND_X, ROWS[-1] - 2.54, "GND", 0.6) # pion przez emitery (do Q4)
 for k, y in enumerate(ROWS):
     seg(GND_X, y - 2.54, QX, y - 2.54, "GND", 0.6)      # -> emiter Qk
 
@@ -121,8 +121,8 @@ FP = [fp_header("J1", "IN_GPIO", HDR[0], HDR[1], ["F0", "F1", "F2", "F3", "GND"]
 for k, y in enumerate(ROWS):
     FP.append(fp_res("R%d" % (k + 1), "1k", RX, y, "F%d" % k, "B%d" % k))
     FP.append(fp_bc547("Q%d" % (k + 1), QX, y, "OUT%d" % k, "B%d" % k, "GND"))
-FP.append(fp_hole("H1", 3.0, H - 3.0))
-FP.append(fp_hole("H2", W - 3.0, H - 3.0))
+FP.append(fp_hole("H1", 3.2, 3.2))
+FP.append(fp_hole("H2", W - 3.2, 3.2))
 
 # ---------------- sprawdzenie zderzen ----------------
 def d_ps(px, py, x1, y1, x2, y2):
@@ -189,15 +189,14 @@ def gr_text(t, x, y, size=0.9, thick=0.16, layer="F.SilkS", just="left"):
     L.append('  )')
 
 
-gr_text("DRIVER FILTROW XF-LPF-HF - 4x BC547", W / 2, 1.9, 0.95, 0.17, just=None)
-gr_text("SP9TNV", 8.0, H - 1.8, 0.8, 0.14)
-gr_text("J1 IN", 0.8, 17.6, 0.85, 0.15)
-gr_text("J2 OUT", HDR2[0] - 10.0, 17.6, 0.85, 0.15)
-for k, py in enumerate(PIN_Y[:4]):
-    gr_text("F%d" % k, 1.0, py, 0.7, 0.13)
-    gr_text("F%d" % k, HDR2[0] - 3.4, py, 0.75, 0.14)
-gr_text("GND", 1.0, PIN_Y[4], 0.7, 0.13)
-gr_text("GND", HDR2[0] - 3.4, PIN_Y[4], 0.75, 0.14)
+gr_text("DRIVER FILTROW XF-LPF-HF - 4x BC547", W / 2, 2.5, 0.95, 0.17, just=None)
+gr_text("SP9TNV", 0.8, 36.2, 0.8, 0.14)
+gr_text("J1 IN", 0.8, 21.6, 0.8, 0.14)
+gr_text("J2 OUT", 50.0, 21.6, 0.8, 0.14)
+for k, py in enumerate(PIN_Y):
+    nm = "GND" if k == 4 else "F%d" % k
+    gr_text(nm, 3.0, py, 0.55, 0.11, just="right")
+    gr_text(nm, 53.0, py, 0.55, 0.11)
 for k, y in enumerate(ROWS):
     gr_text("R%d 1k" % (k + 1), RX - 3.6, y - 1.8, 0.8, 0.14)
     gr_text("Q%d BC547" % (k + 1), QX + 2.0, y - 1.8, 0.8, 0.14)
